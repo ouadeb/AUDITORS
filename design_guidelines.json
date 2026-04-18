@@ -1,0 +1,158 @@
+{
+  "theme": "light",
+  "archetype": "4_swiss_high_contrast",
+  "domain": "finance_accounting_saas",
+  "core_philosophy": {
+    "emotion": "Authority, Clarity, Trust",
+    "visual_mood": "Clean, high-contrast, structured, grid-based, function-first",
+    "design_principles": [
+      "Clarity through grids and flush-left alignment.",
+      "High-contrast data presentation. Function over ornamentation.",
+      "Typography as structure. Distinct fonts for headings vs data.",
+      "Strict data organization. Every pixel serves the accounting accuracy."
+    ]
+  },
+  "colors": {
+    "background": {
+      "primary": "#FFFFFF",
+      "secondary": "#F9FAFB",
+      "surface": "#F3F4F6",
+      "glass": "bg-white/70 backdrop-blur-xl"
+    },
+    "text": {
+      "primary": "#09090B",
+      "secondary": "#52525B",
+      "muted": "#71717A",
+      "inverse": "#FFFFFF"
+    },
+    "brand": {
+      "primary": "#0A2540",
+      "primary_hover": "#071B30",
+      "accent": "#002FA7"
+    },
+    "functional": {
+      "success": "#16A34A",
+      "error": "#DC2626",
+      "warning": "#D97706",
+      "info": "#2563EB",
+      "debit": "#002FA7",
+      "credit": "#16A34A"
+    },
+    "borders": {
+      "default": "#E4E4E7",
+      "focus": "#0A2540"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "headings": "'Cabinet Grotesk', sans-serif",
+      "body": "'IBM Plex Sans', sans-serif",
+      "data_and_mono": "'IBM Plex Mono', monospace"
+    },
+    "scales": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tighter font-medium",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-medium",
+      "h3": "text-xl sm:text-2xl tracking-tight font-medium",
+      "h4": "text-lg sm:text-xl font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm leading-tight",
+      "micro_label": "text-xs uppercase tracking-[0.2em] font-semibold"
+    },
+    "rules": [
+      "Never use Inter for headings.",
+      "Always left-align data tables for string values, right-align for monetary values.",
+      "Financial figures MUST use 'IBM Plex Mono' to ensure tabular alignment.",
+      "Overlines/Labels must use uppercase with wide tracking."
+    ]
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous Spacing + The Control Room Grid",
+    "container_padding": "p-6 md:p-8",
+    "grid_modes": {
+      "dashboard": {
+        "layout": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4 md:gap-6",
+        "description": "Every pixel utilized. h-full on children."
+      },
+      "forms": {
+        "layout": "grid-cols-1 md:grid-cols-2 gap-6",
+        "description": "Clear structured inputs."
+      }
+    },
+    "surfaces": [
+      "DASHBOARD_CARDS: Flat background, 1px hard border (border-zinc-200), NO soft shadow. sharp corners (rounded-none or rounded-sm). Hover state applies subtle lift (-translate-y-1) and darker border.",
+      "GLASS_HEADERS: bg-white/70 backdrop-blur-xl border-b border-zinc-200.",
+      "DATA_TABLES: Grid borders exposed. border-collapse with border-b on rows."
+    ]
+  },
+  "components": {
+    "buttons": {
+      "primary": "bg-[#0A2540] text-white hover:bg-[#071B30] rounded-none px-6 py-2 font-medium transition-colors",
+      "secondary": "bg-white text-[#09090B] border border-zinc-200 hover:border-zinc-400 rounded-none px-6 py-2 transition-colors",
+      "danger": "bg-[#DC2626] text-white hover:bg-red-700 rounded-none px-6 py-2 transition-colors"
+    },
+    "inputs": {
+      "default": "border border-zinc-200 rounded-none px-3 py-2 focus:ring-2 focus:ring-[#0A2540] focus:border-transparent transition-all",
+      "dropdown": "Use Shadcn Select customized with rounded-none and flat borders."
+    },
+    "shadcn_customizations": [
+      "Override default borders to 1px solid #E4E4E7.",
+      "Set all border-radius utilities to rounded-none or rounded-sm (max 2px).",
+      "Remove soft shadows (shadow-sm, shadow-md) and replace with hard borders or crisp drop shadows if necessary.",
+      "For Table component, right-align numeric columns.",
+      "For Dialog/Modal, use backdrop-blur-sm on the overlay."
+    ]
+  },
+  "motion": {
+    "rules": [
+      "Minimalist micro-interactions only.",
+      "Hover states: transform 0.2s ease, border-color 0.2s ease.",
+      "Page transitions: simple fade-in (opacity 0 -> 1 over 0.3s).",
+      "Respect prefers-reduced-motion."
+    ]
+  },
+  "assets": {
+    "icons": {
+      "library": "@phosphor-icons/react",
+      "style": "Regular or Duotone weight",
+      "installation": "yarn add @phosphor-icons/react"
+    },
+    "images": [
+      {
+        "category": "hero_background",
+        "url": "https://images.unsplash.com/photo-1629946524864-d603024648fc?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTJ8MHwxfHNlYXJjaHwyfHxtaW5pbWFsaXN0JTIwZ2VvbWV0cmljJTIwYXJjaGl0ZWN0dXJlfGVufDB8fHx8MTc3NjUwMzAzMHww&ixlib=rb-4.1.0&q=85",
+        "description": "Minimalist concrete geometric architecture to represent structural stability."
+      },
+      {
+        "category": "auth_side_image",
+        "url": "https://images.unsplash.com/photo-1550759588-c4bae81860f5?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxNzV8MHwxfHNlYXJjaHwxfHxhZnJpY2FuJTIwYnVzaW5lc3MlMjBvZmZpY2UlMjBhY2NvdW50aW5nfGVufDB8fHx8MTc3NjUwMzAxMXww&ixlib=rb-4.1.0&q=85",
+        "description": "African business context / accounting / professional."
+      },
+      {
+        "category": "dashboard_empty_state",
+        "url": "https://images.pexels.com/photos/3637943/pexels-photo-3637943.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Sleek modern building facade with minimalist geometric design."
+      },
+      {
+        "category": "brand_logo_placeholder",
+        "url": "https://images.unsplash.com/photo-1638864616266-c390568f9092?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NTJ8MHwxfHNlYXJjaHwxfHxzaW1wbGUlMjBnZW9tZXRyaWMlMjBhYnN0cmFjdCUyMGxvZ28lMjBibGFjayUyMGFuZCUyMHdoaXRlfGVufDB8fHx8MTc3NjUwMzAyMXww&ixlib=rb-4.1.0&q=85",
+        "description": "Simple geometric abstract logo placeholder."
+      }
+    ]
+  },
+  "testing": {
+    "requirements": [
+      "All interactive and key informational elements MUST include a data-testid attribute.",
+      "Convention: kebab-case, role-based (NOT appearance-based). Example: data-testid='login-submit-button', data-testid='syscohada-search-input'."
+    ]
+  },
+  "instructions_to_main_agent": [
+    "Load 'Cabinet Grotesk' from Fontshare CDN (https://api.fontshare.com/v2/css?f[]=cabinet-grotesk@800,500,700,400,300,900&display=swap).",
+    "Load 'IBM Plex Sans' and 'IBM Plex Mono' from Google Fonts.",
+    "Implement the Layout using a strict, dense Control Room grid structure. Dashboard data density must be high, but legible.",
+    "Do not use Shadcn default soft shadows for cards. Implement the flat, 1px border style (border-zinc-200) with rounded-none or rounded-sm to match the Swiss aesthetic.",
+    "Build the conversational AI interface (Claude Sonnet 4.5 assistant) as a sleek, side-panel or floating glassmorphic chat widget. Keep the chat bubbles sharp and minimalist.",
+    "When displaying balanced debits/credits, right-align the numbers and use 'IBM Plex Mono'. Apply #002FA7 for debits and #16A34A for credits ONLY if needed to differentiate, but default to monochrome for density and professional look unless an error (unbalanced) occurs, then use #DC2626.",
+    "All forms and interactive UI elements MUST have data-testid attributes.",
+    "Use @phosphor-icons/react for all iconography, maintaining a consistent weight (Regular or Duotone)."
+  ]
+}
