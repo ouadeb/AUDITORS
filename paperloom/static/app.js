@@ -610,9 +610,10 @@ function renderResearch(){
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input class="input" id="researchQuery" placeholder="Rechercher par titre, auteur, thème ou mot-clé…" autofocus>
     </div>
-    <div class="row gap-10" style="align-items:center;">
+    <div class="row gap-10" style="align-items:center; flex-wrap:wrap;">
       <a id="scholarLink" class="btn ghost" href="https://scholar.google.com/scholar" target="_blank" rel="noopener noreferrer">Chercher aussi sur Google Scholar ↗</a>
-      <span class="faint" style="font-size:12px;">Google Scholar n'a pas d'API publique : ce lien ouvre votre recherche dans un nouvel onglet, les résultats n'y sont pas intégrés.</span>
+      <button class="btn" id="saveFromScholarBtn">Enregistrer un article trouvé sur Scholar</button>
+      <span class="faint" style="font-size:12px;">Google Scholar n'a pas d'API publique : ce lien ouvre votre recherche dans un nouvel onglet, les résultats n'y sont pas intégrés. Saisissez-le manuellement ici après l'avoir trouvé.</span>
     </div>
     <div id="researchStatus" class="muted" style="font-size:13px; display:none;"></div>
     <div id="researchResults" class="doc-grid"></div>
@@ -695,6 +696,14 @@ function renderResearch(){
 
   const debounced = debounce((v)=> runSearch(v.trim()), 450);
   input.addEventListener("input", e=>{ updateScholarLink(e.target.value.trim()); debounced(e.target.value); });
+  document.getElementById("saveFromScholarBtn").addEventListener("click", ()=>{
+    openAddRefModal({
+      heading: "Enregistrer un article trouvé sur Google Scholar",
+      notice: "Complétez les champs avec les informations de l'article trouvé sur Google Scholar.",
+      title: input.value.trim(),
+      notes: "Trouvé via Google Scholar.",
+    });
+  });
   runSearch("");
 }
 
@@ -765,19 +774,21 @@ function renderLibrary(){
   paint();
 }
 
-function openAddRefModal(){
+function openAddRefModal(prefill){
+  prefill = prefill || {};
   const scrim = document.createElement("div");
   scrim.className = "modal-scrim";
   scrim.innerHTML = `
     <div class="modal" style="max-width:480px;">
-      <h3>Ajouter une référence</h3>
-      <div class="field"><label class="field-label">Titre *</label><input class="input" id="refTitle"></div>
+      <h3>${prefill.heading ? escapeHtml(prefill.heading) : "Ajouter une référence"}</h3>
+      ${prefill.notice ? `<div class="faint" style="font-size:12px; margin:-4px 0 4px;">${escapeHtml(prefill.notice)}</div>` : ""}
+      <div class="field"><label class="field-label">Titre *</label><input class="input" id="refTitle" value="${escapeHtml(prefill.title || "")}"></div>
       <div class="row gap-10">
-        <div class="field grow"><label class="field-label">Auteur(s)</label><input class="input" id="refAuthors" placeholder="Nom, I."></div>
-        <div class="field" style="width:110px;"><label class="field-label">Année</label><input class="input" id="refYear" placeholder="2024"></div>
+        <div class="field grow"><label class="field-label">Auteur(s)</label><input class="input" id="refAuthors" placeholder="Nom, I." value="${escapeHtml(prefill.authors || "")}"></div>
+        <div class="field" style="width:110px;"><label class="field-label">Année</label><input class="input" id="refYear" placeholder="2024" value="${escapeHtml(prefill.year || "")}"></div>
       </div>
       <div class="row gap-10">
-        <div class="field grow"><label class="field-label">Source / revue</label><input class="input" id="refSource" placeholder="Revue, éditeur, vol."></div>
+        <div class="field grow"><label class="field-label">Source / revue</label><input class="input" id="refSource" placeholder="Revue, éditeur, vol." value="${escapeHtml(prefill.source || "")}"></div>
         <div class="field" style="width:140px;">
           <label class="field-label">Type</label>
           <select class="input" id="refType">
@@ -785,14 +796,15 @@ function openAddRefModal(){
           </select>
         </div>
       </div>
-      <div class="field"><label class="field-label">Lien / DOI (optionnel)</label><input class="input" id="refLink" placeholder="https:// ou DOI"></div>
-      <div class="field"><label class="field-label">Notes (optionnel)</label><textarea class="input" id="refNotes" style="min-height:60px;"></textarea></div>
+      <div class="field"><label class="field-label">Lien / DOI (optionnel)</label><input class="input" id="refLink" placeholder="https:// ou DOI" value="${escapeHtml(prefill.link || "")}"></div>
+      <div class="field"><label class="field-label">Notes (optionnel)</label><textarea class="input" id="refNotes" style="min-height:60px;">${escapeHtml(prefill.notes || "")}</textarea></div>
       <div class="row gap-10" style="justify-content:flex-end;">
         <button class="btn" data-x="cancel">Annuler</button>
         <button class="btn primary" data-x="save">Ajouter</button>
       </div>
     </div>`;
   document.body.appendChild(scrim);
+  if(prefill.title) document.getElementById("refTitle").focus();
   scrim.addEventListener("click", async e=>{
     if(e.target===scrim){ scrim.remove(); return; }
     const act = e.target.closest("[data-x]");
@@ -969,8 +981,9 @@ function renderRefArticles(){
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input class="input" id="refaQuery" placeholder="Sujet, domaine ou mot-clé…">
     </div>
-    <div class="row gap-10" style="align-items:center;">
+    <div class="row gap-10" style="align-items:center; flex-wrap:wrap;">
       <a id="refaScholarLink" class="btn ghost" href="https://scholar.google.com/scholar" target="_blank" rel="noopener noreferrer">Chercher aussi sur Google Scholar ↗</a>
+      <button class="btn" id="refaSaveFromScholarBtn">Enregistrer un article trouvé sur Scholar</button>
     </div>
     <div id="refaResults" class="doc-grid"></div>
   `;
@@ -1005,6 +1018,14 @@ function renderRefArticles(){
     const q = e.target.value.trim();
     scholarLink.href = q ? ("https://scholar.google.com/scholar?q=" + encodeURIComponent(q)) : "https://scholar.google.com/scholar";
     debouncedRun(q);
+  });
+  document.getElementById("refaSaveFromScholarBtn").addEventListener("click", ()=>{
+    openAddRefModal({
+      heading: "Enregistrer un article trouvé sur Google Scholar",
+      notice: "Complétez les champs avec les informations de l'article trouvé sur Google Scholar.",
+      title: input.value.trim(),
+      notes: "Trouvé via Google Scholar.",
+    });
   });
   run("");
 }

@@ -36,6 +36,12 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
   publications), avec repli automatique sur [Crossref](https://www.crossref.org/)
   si OpenAlex ne répond pas. Ajout en un clic à la bibliothèque.
 - **Bibliothèque** : ajout manuel de références, re-vérification à la demande.
+- **Enregistrer depuis Google Scholar** : dans « Recherche académique » et
+  « Articles de référence », un bouton « Enregistrer un article trouvé sur
+  Scholar » ouvre le formulaire d'ajout à la bibliothèque, pré-rempli avec
+  votre recherche et une note « Trouvé via Google Scholar. ». Comme Google
+  Scholar n'a pas d'API publique, la saisie reste manuelle : vous copiez les
+  informations de l'article trouvé sur Scholar dans ce formulaire.
 - **Vérificateur de citations** : analyse heuristique de complétude
   (auteur, année, titre, source, DOI/pages) — un outil d'aide au formatage,
   pas un vérificateur d'exactitude factuelle.
