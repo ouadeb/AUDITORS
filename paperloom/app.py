@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 import analysis
 import citations
 import datalab
+import keywords
 import research
 import storage
 import templates_lib
@@ -291,6 +292,14 @@ def post_datalab_analyze(payload: CsvIn):
         return datalab.analyze_csv(payload.csv)
     except ValueError as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.post("/api/keywords/decompose")
+def post_keywords_decompose(payload: TextIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord un sujet de recherche.")
+    return keywords.decompose_subject(text)
 
 
 @app.get("/api/draft-templates")

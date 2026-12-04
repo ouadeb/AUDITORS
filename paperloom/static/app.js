@@ -155,6 +155,7 @@ const VIEW_TITLES = {
   guided:"Document guidé",
   research:"Recherche académique",
   refarticles:"Articles de référence",
+  keywords:"Mots-clés de recherche",
   library:"Bibliothèque",
   consensus:"Baromètre de consensus",
   citations:"Vérificateur de citations",
@@ -279,6 +280,7 @@ function render(){
   if(view === "compare") return renderCompare();
   if(view === "guided") return renderGuided();
   if(view === "refarticles") return renderRefArticles();
+  if(view === "keywords") return renderKeywords();
   if(view === "consensus") return renderConsensus();
   if(view === "audit") return renderAudit();
   if(view === "style") return renderStyleIndicators();
@@ -704,7 +706,16 @@ function renderResearch(){
       notes: "Trouvé via Google Scholar.",
     });
   });
-  runSearch("");
+
+  const handoff = sessionStorage.getItem("kwQuickSearch");
+  if(handoff){
+    sessionStorage.removeItem("kwQuickSearch");
+    input.value = handoff;
+    updateScholarLink(handoff);
+    runSearch(handoff);
+  }else{
+    runSearch("");
+  }
 }
 
 /* ---- Library ---- */
@@ -1028,6 +1039,96 @@ function renderRefArticles(){
     });
   });
   run("");
+}
+
+/* ---- Mots-clés de recherche (rule-based subject -> keyword groups) ---- */
+function renderKeywords(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Mots-clés de recherche</h1>
+    ${disclaimerBanner("Découpage lexical par dictionnaire de synonymes/traductions (pas une IA) : chaque groupe réunit des mots-clés interchangeables pour un même concept. Vérifiez et ajustez les requêtes proposées avant de les utiliser dans une revue.")}
+    <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label class="field-label">Sujet / titre de recherche</label>
+        <textarea class="input" id="kwInput" style="min-height:90px;" placeholder="Collez votre sujet de recherche…"></textarea>
+      </div>
+      <div><button class="btn primary" id="kwRunBtn">Décomposer en mots-clés</button></div>
+    </div>
+    <div id="kwResult"></div>
+  `;
+  const input = document.getElementById("kwInput");
+  const holder = document.getElementById("kwResult");
+
+  function copyBtn(text, label){
+    return `<button class="btn ghost kw-copy" data-copy="${escapeHtml(text)}">${label || "Copier"}</button>`;
+  }
+
+  function renderResult(r){
+    if(!r.groups.length){
+      holder.innerHTML = `<div class="muted" style="padding:20px 0;">Aucun concept identifiable : essayez un sujet plus détaillé.</div>`;
+      return;
+    }
+    const chips = (list, cls)=> list.map(t=>`<span class="pill ${cls||"neutral"}" style="margin:2px 4px 2px 0; display:inline-block;">${escapeHtml(t)}</span>`).join("");
+    const groupsHtml = r.groups.map(g=>`
+      <div class="card pad" style="margin-bottom:10px;">
+        <div style="font-weight:600; margin-bottom:6px;">${escapeHtml(g.label)}${g.unlisted ? ' <span class="faint" style="font-weight:400; font-size:11.5px;">(terme hors dictionnaire — à vérifier)</span>' : ""}</div>
+        <div>${chips(g.fr)}</div>
+        ${g.en.length ? `<div style="margin-top:4px;">${chips(g.en, "info")}</div>` : ""}
+      </div>`).join("");
+
+    const facets = [];
+    if(r.period) facets.push(`<span class="pill neutral">Période : ${escapeHtml(r.period.start)}–${escapeHtml(r.period.end)} (à utiliser comme filtre de dates, pas dans le texte de la requête)</span>`);
+    if(r.case_terms.length) facets.push(`<span class="pill neutral">Spécifique à votre étude de cas : ${escapeHtml(r.case_terms.join(", "))} — retirez ce terme pour élargir la recherche à la littérature générale</span>`);
+
+    holder.innerHTML = `
+      ${facets.length ? `<div class="row gap-10" style="flex-wrap:wrap; margin:12px 0;">${facets.join("")}</div>` : ""}
+      <h3 style="font-size:15px; margin:16px 0 8px;">Concepts et mots-clés interchangeables</h3>
+      ${groupsHtml}
+      <h3 style="font-size:15px; margin:16px 0 8px;">Requêtes booléennes suggérées</h3>
+      <div class="card pad" style="margin-bottom:10px;">
+        <div class="row gap-10" style="justify-content:space-between; align-items:flex-start;">
+          <div style="font-size:12.5px; line-height:1.6; word-break:break-word;"><strong>FR</strong> — ${escapeHtml(r.query_fr)}</div>
+          ${copyBtn(r.query_fr)}
+        </div>
+      </div>
+      ${r.query_en ? `
+      <div class="card pad" style="margin-bottom:10px;">
+        <div class="row gap-10" style="justify-content:space-between; align-items:flex-start;">
+          <div style="font-size:12.5px; line-height:1.6; word-break:break-word;"><strong>EN</strong> — ${escapeHtml(r.query_en)}</div>
+          ${copyBtn(r.query_en)}
+        </div>
+      </div>` : ""}
+      <div class="row gap-10" style="flex-wrap:wrap; margin-top:6px;">
+        <button class="btn primary" id="kwSendToSearch">Rechercher dans l'app (OpenAlex)</button>
+        <a class="btn ghost" id="kwScholarLink" target="_blank" rel="noopener noreferrer" href="https://scholar.google.com/scholar?q=${encodeURIComponent(r.query_fr)}">Essayer sur Google Scholar ↗</a>
+      </div>
+      <span class="faint" style="font-size:11.5px; display:block; margin-top:6px;">La syntaxe booléenne (OR/AND, guillemets) fonctionne sur Google Scholar, Scopus ou Web of Science. La recherche OpenAlex de cette application utilise une recherche en texte libre : le bouton ci-dessus lui envoie une version simplifiée des mots-clés.</span>
+    `;
+
+    holder.querySelectorAll(".kw-copy").forEach(btn=>{
+      btn.addEventListener("click", async ()=>{
+        const text = btn.dataset.copy;
+        try{
+          await navigator.clipboard.writeText(text);
+          toast("Requête copiée.");
+        }catch(e){ toast("Copie impossible : sélectionnez et copiez le texte manuellement."); }
+      });
+    });
+    document.getElementById("kwSendToSearch").addEventListener("click", ()=>{
+      sessionStorage.setItem("kwQuickSearch", r.quick_search);
+      navigate("research");
+    });
+  }
+
+  async function run(){
+    const text = input.value.trim();
+    if(!text){ toast("Collez d'abord un sujet de recherche."); return; }
+    holder.innerHTML = `<div class="muted" style="padding:20px 0;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Décomposition…</div>`;
+    try{
+      const r = await api("POST", "/api/keywords/decompose", { text });
+      renderResult(r);
+    }catch(e){ errorToast(e); }
+  }
+  document.getElementById("kwRunBtn").addEventListener("click", run);
 }
 
 /* ---- Baromètre de consensus (literature-coverage heuristic, not real consensus) ---- */

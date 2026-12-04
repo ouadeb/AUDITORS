@@ -31,6 +31,15 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
   moyen, crédits) et liste des documents récents.
 - **Mes documents** : créer, modifier, supprimer ; lier des citations de la
   bibliothèque ; sélectionner jusqu'à 3 documents à comparer.
+- **Mots-clés de recherche** : découpe un sujet/titre de recherche en
+  concepts, chacun avec des mots-clés interchangeables (synonymes FR +
+  traductions EN) via un dictionnaire thématique (gouvernance, audit,
+  finances publiques, performance, etc.). Détecte aussi une période
+  (ex. 2015-2025) et les sigles/noms propres spécifiques à une étude de
+  cas (ex. un acronyme d'organisme), et propose des requêtes booléennes
+  prêtes à l'emploi pour Google Scholar, Scopus ou Web of Science. C'est
+  un découpage lexical par règles et dictionnaire, pas une IA : les
+  suggestions sont à vérifier et ajuster.
 - **Recherche académique** : recherche en direct sur
   [OpenAlex](https://openalex.org/) (des centaines de millions de
   publications), avec repli automatique sur [Crossref](https://www.crossref.org/)
