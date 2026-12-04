@@ -29,6 +29,7 @@ class ResearchAddIn(BaseModel):
     year: str = ""
     venue: str = ""
     doi: str = ""
+    link: str = ""
 
 
 class TextIn(BaseModel):

@@ -49,9 +49,17 @@ def search_openalex(query, limit=12):
             for a in authorships[:4]
             if a.get("author") and a["author"].get("display_name")
         )
-        source = (w.get("primary_location") or {}).get("source") or {}
+        primary_location = w.get("primary_location") or {}
+        source = primary_location.get("source") or {}
         abstract = _reconstruct_abstract(w.get("abstract_inverted_index"))
         doi = (w.get("doi") or "").replace("https://doi.org/", "")
+        link = ""
+        if doi:
+            link = f"https://doi.org/{doi}"
+        elif primary_location.get("landing_page_url"):
+            link = primary_location["landing_page_url"]
+        elif w.get("id"):
+            link = w["id"]  # OpenAlex's own page for the work
         results.append({
             "title": w.get("display_name") or "Sans titre",
             "authors": authors,
@@ -59,6 +67,7 @@ def search_openalex(query, limit=12):
             "venue": source.get("display_name") or "",
             "abstract": abstract[:500],
             "doi": doi,
+            "link": link,
             "cited_by": w.get("cited_by_count", 0),
         })
     return results
@@ -90,13 +99,16 @@ def search_crossref(query, limit=12):
             year = str(date_parts[0])
         venue = ((it.get("container-title") or [""])[0])
         title = ((it.get("title") or ["Sans titre"])[0])
+        doi = it.get("DOI") or ""
+        link = f"https://doi.org/{doi}" if doi else (it.get("URL") or "")
         results.append({
             "title": title,
             "authors": authors,
             "year": year,
             "venue": venue or "",
             "abstract": "",
-            "doi": it.get("DOI") or "",
+            "doi": doi,
+            "link": link,
             "cited_by": it.get("is-referenced-by-count", 0),
         })
     return results

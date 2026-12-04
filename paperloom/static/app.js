@@ -631,7 +631,9 @@ function renderResearch(){
         <button class="btn ${already?"":"primary"}" data-add ${already?"disabled":""}>
           ${already ? "Déjà dans la bibliothèque" : "Ajouter à la bibliothèque"}
         </button>
-        ${c.doi ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>` : ""}
+        ${c.doi
+          ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>`
+          : (c.link ? `<a class="btn ghost" href="${escapeHtml(c.link)}" target="_blank" rel="noopener">Voir la source ↗</a>` : "")}
       </div>
     </div>`;
   }
@@ -671,7 +673,7 @@ function renderResearch(){
         const c = results[idx];
         try{
           const res = await api("POST", "/api/library/from-research", {
-            title: c.title, authors: c.authors, year: c.year, venue: c.venue, doi: c.doi
+            title: c.title, authors: c.authors, year: c.year, venue: c.venue, doi: c.doi, link: c.link || ""
           });
           await refreshState();
           toast(res.duplicate ? "Déjà présente dans la bibliothèque." : "Référence ajoutée à la bibliothèque.");
@@ -981,7 +983,9 @@ function renderRefArticles(){
           <span class="pill neutral">${c.cited_by||0} citations</span>
         </div>
         <div class="result-meta">${escapeHtml(c.authors||"Auteur(s) non précisé(s)")} · ${escapeHtml(c.year||"s.d.")}${c.venue?" · "+escapeHtml(c.venue):""}</div>
-        ${c.doi ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>` : ""}
+        ${c.doi
+          ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>`
+          : (c.link ? `<a class="btn ghost" href="${escapeHtml(c.link)}" target="_blank" rel="noopener">Voir la source ↗</a>` : "")}
       </div>`).join("");
   }
   input.addEventListener("input", debounce(e=>run(e.target.value.trim()), 450));

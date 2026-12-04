@@ -207,7 +207,7 @@ def add_from_research(item: ResearchAddIn):
     )
     if dup:
         return {"item": dup, "duplicate": True}
-    link = f"https://doi.org/{item.doi}" if item.doi else ""
+    link = f"https://doi.org/{item.doi}" if item.doi else (item.link or "")
     entry = {
         "id": storage.new_id(),
         "title": item.title,
