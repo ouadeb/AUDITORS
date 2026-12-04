@@ -11,7 +11,7 @@ async function api(method, path, body){
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   }catch(e){
-    throw new Error("Impossible de contacter le serveur local de PaperLoom. Vérifiez que `python paperloom/app.py` est bien lancé.");
+    throw new Error("Impossible de contacter le serveur local de Paper_Rechearch_OUADEB. Vérifiez que `python paperloom/app.py` est bien lancé.");
   }
   let data = null;
   try{ data = await res.json(); }catch(e){ /* no body */ }
@@ -230,7 +230,7 @@ document.getElementById("avatarBtn").addEventListener("click", function(e){
   menu.id = "avatarMenu";
   menu.innerHTML = `
     <button data-x="reset">Réinitialiser les données de démo</button>
-    <button data-x="about">À propos de PaperLoom</button>
+    <button data-x="about">À propos de Paper_Rechearch_OUADEB</button>
   `;
   this.parentElement.appendChild(menu);
   menu.addEventListener("click", function(ev){
@@ -248,7 +248,7 @@ document.getElementById("avatarBtn").addEventListener("click", function(e){
         }catch(e){ errorToast(e); }
       });
     } else if(b.dataset.x === "about"){
-      toast("PaperLoom — application locale avec recherche académique en direct (OpenAlex / Crossref).");
+      toast("Paper_Rechearch_OUADEB — application locale avec recherche académique en direct (OpenAlex / Crossref).");
     }
     menu.remove();
   });

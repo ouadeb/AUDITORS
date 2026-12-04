@@ -1,4 +1,4 @@
-"""JSON-file persistence for PaperLoom. Single-user, single-process local tool."""
+"""JSON-file persistence for Paper_Rechearch_OUADEB. Single-user, single-process local tool."""
 import json
 import os
 import threading

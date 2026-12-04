@@ -1,4 +1,4 @@
-# PaperLoom
+# Paper_Rechearch_OUADEB
 
 Assistant de rédaction académique : documents, bibliothèque de références,
 vérificateur de citations et recherche académique **en direct** (OpenAlex,
@@ -66,7 +66,7 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
 - **Atelier de données** : statistiques descriptives (pandas) sur des
   données CSV collées.
 
-PaperLoom n'inclut volontairement aucune fonction d'« humanisation de texte
+Paper_Rechearch_OUADEB n'inclut volontairement aucune fonction d'« humanisation de texte
 IA » (contournement de détecteurs anti-triche), car son usage principal est
 de nuire à l'intégrité académique.
 
