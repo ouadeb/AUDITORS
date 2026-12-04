@@ -30,7 +30,11 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
 - **Tableau de bord** : statistiques (documents, citations vérifiées, score
   moyen, crédits) et liste des documents récents.
 - **Mes documents** : créer, modifier, supprimer ; lier des citations de la
-  bibliothèque ; sélectionner jusqu'à 3 documents à comparer.
+  bibliothèque ; sélectionner jusqu'à 3 documents à comparer. L'éditeur
+  propose aussi des **suggestions de citations en direct** : dès que vous
+  tapez un titre, ses mots-clés sont extraits automatiquement (même moteur
+  que « Mots-clés de recherche ») et une recherche OpenAlex/Crossref est
+  relancée en continu, avec un bouton « Ajouter et lier » par résultat.
 - **Mots-clés de recherche** : découpe un sujet/titre de recherche en
   concepts, chacun avec des mots-clés interchangeables (synonymes FR +
   traductions EN) via un dictionnaire thématique (gouvernance, audit,

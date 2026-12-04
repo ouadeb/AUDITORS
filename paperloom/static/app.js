@@ -523,9 +523,17 @@ function renderEditor(){
       <div class="card pad">
         <div class="row between" style="margin-bottom:10px;">
           <h2 style="font-size:15px; margin:0;">Citations liées</h2>
-          <span class="faint" style="font-size:12px;">${linked.length} liée(s)</span>
+          <span class="faint" style="font-size:12px;" id="linkedCountLabel">${linked.length} liée(s)</span>
         </div>
-        ${state.library.length ? `<div id="citeChecklist"></div>` : `<div class="muted" style="font-size:13px;">Votre bibliothèque est vide. Ajoutez des références depuis « Bibliothèque » ou « Recherche académique » pour les lier ici.</div>`}
+        ${state.library.length ? `<div id="citeChecklist"></div>` : `<div class="muted" style="font-size:13px;">Votre bibliothèque est vide. Ajoutez des références depuis « Bibliothèque » ou « Recherche académique », ou via les suggestions ci-dessous.</div>`}
+        <div style="margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+          <div class="row between" style="margin-bottom:8px;">
+            <h2 style="font-size:14px; margin:0;">Suggestions en direct (d'après le titre)</h2>
+            <button class="btn ghost" id="refreshSuggestBtn" style="font-size:12px; padding:4px 10px;">Rafraîchir</button>
+          </div>
+          <span class="faint" style="font-size:11.5px; display:block; margin-bottom:8px;">Recherche automatique sur OpenAlex/Crossref à partir des mots-clés du titre — à vérifier avant d'ajouter.</span>
+          <div id="citeSuggestions"></div>
+        </div>
       </div>
     </div>
   `;
@@ -548,11 +556,77 @@ function renderEditor(){
       cb.addEventListener("change", e=>{
         const id = e.target.dataset.lib;
         if(e.target.checked) linkedSet.add(id); else linkedSet.delete(id);
+        document.getElementById("linkedCountLabel").textContent = linkedSet.size + " liée(s)";
         updateLiveScore();
       });
     });
   }
   paintChecklist();
+
+  const suggestHolder = document.getElementById("citeSuggestions");
+  let suggestToken = 0;
+  async function runSuggestions(){
+    const title = document.getElementById("docTitle").value.trim();
+    const myToken = ++suggestToken;
+    if(!title){
+      suggestHolder.innerHTML = `<div class="muted" style="font-size:12.5px;">Ajoutez un titre pour voir des suggestions de citations.</div>`;
+      return;
+    }
+    suggestHolder.innerHTML = `<div class="muted" style="font-size:12.5px;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Recherche de citations pertinentes…</div>`;
+    let payload;
+    try{
+      let query = title;
+      try{
+        const decomposed = await api("POST", "/api/keywords/decompose", { text: title });
+        if(decomposed.quick_search) query = decomposed.quick_search;
+      }catch(e){ /* fall back to raw title */ }
+      if(myToken !== suggestToken) return;
+      payload = await api("GET", "/api/research?q=" + encodeURIComponent(query));
+    }catch(e){
+      if(myToken !== suggestToken) return;
+      suggestHolder.innerHTML = `<div class="muted" style="font-size:12.5px;">${escapeHtml(e.message)}</div>`;
+      return;
+    }
+    if(myToken !== suggestToken) return;
+    const results = (payload.results || []).slice(0, 6);
+    if(!results.length){
+      suggestHolder.innerHTML = `<div class="muted" style="font-size:12.5px;">Aucune suggestion trouvée pour ce titre.</div>`;
+      return;
+    }
+    suggestHolder.innerHTML = results.map((c, idx)=>{
+      const already = state.library.some(l=>l.title===c.title && l.year===c.year);
+      return `<div class="card" style="padding:10px 12px; margin-bottom:8px;">
+        <div style="font-weight:500; font-size:13px; line-height:1.4;">${escapeHtml(c.title)}</div>
+        <div class="faint" style="font-size:11.5px; margin:3px 0 6px;">${escapeHtml(c.authors || "Auteur(s) non précisé(s)")} · ${escapeHtml(c.year || "s.d.")}${c.cited_by ? " · " + c.cited_by + " citations" : ""}</div>
+        <button class="btn ${already?"":"primary"}" data-suggest="${idx}" style="font-size:12px; padding:4px 10px;" ${already?"disabled":""}>
+          ${already ? "Déjà dans la bibliothèque" : "Ajouter et lier"}
+        </button>
+      </div>`;
+    }).join("");
+    suggestHolder.querySelectorAll("[data-suggest]").forEach(btn=>{
+      btn.addEventListener("click", async ()=>{
+        const c = results[Number(btn.dataset.suggest)];
+        try{
+          const res = await api("POST", "/api/library/from-research", {
+            title: c.title, authors: c.authors, year: c.year, venue: c.venue, doi: c.doi, link: c.link || ""
+          });
+          await refreshState();
+          linkedSet.add(res.item.id);
+          paintChecklist();
+          updateLiveScore();
+          document.getElementById("linkedCountLabel").textContent = linkedSet.size + " liée(s)";
+          btn.textContent = "Déjà dans la bibliothèque";
+          btn.disabled = true;
+          btn.classList.remove("primary");
+          toast(res.duplicate ? "Déjà présente — liée au document." : "Référence ajoutée et liée au document.");
+        }catch(e){ errorToast(e); }
+      });
+    });
+  }
+  const debouncedSuggest = debounce(runSuggestions, 700);
+  document.getElementById("docTitle").addEventListener("input", debouncedSuggest);
+  document.getElementById("refreshSuggestBtn").addEventListener("click", runSuggestions);
+  runSuggestions();
 
   function updateLiveScore(){
     const content = document.getElementById("docContent").value;
