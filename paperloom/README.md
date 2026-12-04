@@ -41,6 +41,34 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
   pas un vérificateur d'exactitude factuelle.
 - **Comparateur** : tableau comparatif (score, mots, citations, dates) entre
   documents sélectionnés.
+- **Document guidé** : squelettes de plan par modèle (revue de littérature,
+  étude de cas, mémoire, article IMRaD) — un assistant de structuration par
+  règles, pas une IA conversationnelle.
+- **Articles de référence** : publications les plus citées trouvées pour un
+  sujet (OpenAlex/Crossref) — un repère, pas une liste validée par des pairs.
+- **Baromètre de consensus** : décrit la couverture de la littérature trouvée
+  (volume, citations moyennes, étendue temporelle) — ce n'est **pas** une
+  mesure du consensus scientifique réel sur un sujet.
+- **Audit qualité** : métriques réelles d'écriture (lisibilité, longueur de
+  phrase, richesse lexicale, voix passive, densité de citations).
+- **Indicateurs de style** : signaux stylométriques simples (répétition,
+  variance de longueur de phrase, richesse lexicale). Ceci **remplace
+  délibérément** une « détection IA » : aucun outil ne peut détecter de
+  façon fiable si un texte a été généré par une IA, et l'interface le dit
+  explicitement.
+- **Similarité (locale)** : chevauchement de texte contre vos propres
+  documents et références enregistrées uniquement. Ceci **remplace
+  délibérément** un « vérificateur de plagiat » : aucune base externe ni le
+  web ne sont consultés, ce n'est pas un détecteur de plagiat académique
+  complet.
+- **Réécriture** : reformulation mécanique par substitution de synonymes
+  courants — pas une IA générative, à relire et adapter.
+- **Atelier de données** : statistiques descriptives (pandas) sur des
+  données CSV collées.
+
+PaperLoom n'inclut volontairement aucune fonction d'« humanisation de texte
+IA » (contournement de détecteurs anti-triche), car son usage principal est
+de nuire à l'intégrité académique.
 
 Les « crédits » sont un compteur de démonstration purement local (aucun
 paiement réel n'est effectué).
