@@ -132,20 +132,70 @@ def _from_pdf_bytes(raw, url):
     }
 
 
+_REF_LINE_RE = re.compile(
+    r"(?P<authors>[A-ZÀ-Þ][\w'’\-]+,\s*[A-ZÀ-Þ]\.(?:\s*[A-ZÀ-Þ]\.)?"
+    r"(?:,?\s*(?:&|et|and)\s*[A-ZÀ-Þ][\w'’\-]+,\s*[A-ZÀ-Þ]\.(?:\s*[A-ZÀ-Þ]\.)?)*)"
+    r"\s*\((?P<year>(?:19|20)\d{2})[a-z]?\)\.\s*(?P<title>[^.]{8,220})\."
+)
+_DOI_RE = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>]+")
+_YEAR_RE = re.compile(r"\b(19|20)\d{2}\b")
+_BATCH_SPLIT_RE = re.compile(r"\n[ \t]*-{3,}[ \t]*\n")
+
+
+def _guess_from_text(text):
+    head = text[:1500]
+    doi_m = _DOI_RE.search(text[:3000])
+    doi = doi_m.group(0).rstrip(".,;)") if doi_m else ""
+
+    ref_m = _REF_LINE_RE.search(head)
+    if ref_m:
+        return {
+            "title": ref_m.group("title").strip(),
+            "authors": re.sub(r"\s+", " ", ref_m.group("authors")).strip(),
+            "year": ref_m.group("year"),
+            "source": "",
+            "doi": doi,
+            "extraction": "reference_match",
+        }
+
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    title_guess = ""
+    for ln in lines[:15]:
+        if 15 <= len(ln) <= 220 and not ln.isupper() and not _DOI_RE.search(ln):
+            title_guess = ln
+            break
+    if not title_guess and lines:
+        title_guess = lines[0][:180]
+    year_m = _YEAR_RE.search(head)
+    return {
+        "title": title_guess[:220],
+        "authors": "",
+        "year": year_m.group(0) if year_m else "",
+        "source": "",
+        "doi": doi,
+        "extraction": "heuristic",
+    }
+
+
 def from_text(text):
     text = (text or "").strip()
     if not text:
         raise ImportError_("Collez d'abord le texte de l'article.")
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    title_guess = lines[0][:180] if lines else ""
+    guess = _guess_from_text(text)
     return {
-        "title": title_guess,
-        "authors": "",
-        "year": "",
-        "source": "",
-        "doi": "",
+        "title": guess["title"],
+        "authors": guess["authors"],
+        "year": guess["year"],
+        "source": guess["source"],
+        "doi": guess["doi"],
         "link": "",
         "abstract": "",
         "source_text": text[:8000],
-        "extraction": "pasted",
+        "extraction": guess["extraction"],
     }
+
+
+def split_batch_text(raw):
+    """Split a textarea of several pasted articles, separated by a line of
+    three or more dashes (---), into individual article texts."""
+    return [p.strip() for p in _BATCH_SPLIT_RE.split(raw or "") if p.strip()]

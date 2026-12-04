@@ -517,6 +517,7 @@ function renderEditor(){
           <label class="field-label" for="docContent">Contenu</label>
           <textarea class="input" id="docContent" style="min-height:260px;" placeholder="Rédigez ou collez votre texte ici…">${escapeHtml(draftContent)}</textarea>
         </div>
+        <div id="pasteImportBanner"></div>
         <div class="row between faint" style="font-size:12.5px;">
           <span id="liveWordCount">${wordCount(draftContent)} mots</span>
           <span>Score estimé : <span id="liveScore" class="num">0</span>/100</span>
@@ -638,6 +639,33 @@ function renderEditor(){
   }
   document.getElementById("docContent").addEventListener("input", updateLiveScore);
   updateLiveScore();
+
+  const pasteBannerEl = document.getElementById("pasteImportBanner");
+  document.getElementById("docContent").addEventListener("paste", (e)=>{
+    const pasted = (e.clipboardData || window.clipboardData).getData("text");
+    if(!pasted || pasted.length < 1200) return;
+    pasteBannerEl.innerHTML = `
+      <div class="card" style="padding:10px 12px; margin:4px 0 0; background:var(--primary-soft); display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+        <span style="font-size:12.5px; flex:1;">Ce texte collé ressemble à un article (${pasted.length} caractères). L'ajouter comme source à la bibliothèque, pour la Revue de littérature IA ?</span>
+        <button class="btn primary" id="pasteImportYes" style="font-size:12px; padding:4px 10px;">Importer comme source</button>
+        <button class="btn ghost" id="pasteImportNo" style="font-size:12px; padding:4px 10px;">Ignorer</button>
+      </div>`;
+    document.getElementById("pasteImportNo").addEventListener("click", ()=>{ pasteBannerEl.innerHTML = ""; });
+    document.getElementById("pasteImportYes").addEventListener("click", async ()=>{
+      try{
+        const data = await api("POST", "/api/library/import", { text: pasted });
+        await api("POST", "/api/library", {
+          title: data.title, authors: data.authors, year: data.year, source: data.source,
+          type: "Article", link: data.link || (data.doi ? ("https://doi.org/"+data.doi) : ""),
+          notes: "Importé automatiquement depuis l'éditeur de document.",
+          source_text: data.source_text,
+        });
+        await refreshState();
+        pasteBannerEl.innerHTML = "";
+        toast("Ajouté à la bibliothèque comme source (voir « Revue de littérature IA »).");
+      }catch(err){ errorToast(err); }
+    });
+  });
 
   document.getElementById("cancelEditBtn").addEventListener("click", ()=> navigate("documents"));
 
@@ -1240,6 +1268,29 @@ function renderLitReviewAI(){
       <div id="importPreview" style="margin-top:12px;"></div>
     </div>
 
+    <div class="card pad" style="margin-bottom:14px;">
+      <h2 style="font-size:15px; margin:0 0 8px;">1bis. Import groupé (plusieurs articles d'un coup)</h2>
+      <div class="field">
+        <label class="field-label">Liens (un par ligne)</label>
+        <textarea class="input" id="batchUrls" style="min-height:70px;" placeholder="https://…\nhttps://…"></textarea>
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label class="field-label">…et/ou plusieurs textes d'articles, séparés par une ligne de tirets (---)</label>
+        <textarea class="input" id="batchTexts" style="min-height:90px;" placeholder="Texte du premier article…\n\n---\n\nTexte du deuxième article…"></textarea>
+      </div>
+      <div style="margin-top:10px;"><button class="btn" id="importBatchBtn">Importer le lot</button></div>
+      <div id="batchResult" style="margin-top:10px;"></div>
+    </div>
+
+    <div class="card pad" style="margin-bottom:14px;">
+      <h2 style="font-size:15px; margin:0 0 8px;">1ter. Connexion à Zotero</h2>
+      <div class="faint" style="font-size:12px; margin-bottom:8px;">Il n'existe pas d'API locale fiable pour lire directement votre bibliothèque Zotero : dans Zotero, clic droit sur une collection → « Exporter la collection… » → choisissez <strong>BibTeX</strong> ou <strong>RIS</strong>, puis chargez ou collez ce fichier ici. Toutes les références qu'il contient seront ajoutées automatiquement.</div>
+      <input type="file" id="zoteroFile" accept=".bib,.ris,.txt" style="margin-bottom:8px;">
+      <textarea class="input" id="zoteroContent" style="min-height:90px;" placeholder="…ou collez ici le contenu du fichier .bib / .ris"></textarea>
+      <div style="margin-top:10px;"><button class="btn" id="importZoteroBtn">Importer depuis Zotero</button></div>
+      <div id="zoteroResult" style="margin-top:10px;"></div>
+    </div>
+
     <div class="card pad">
       <h2 style="font-size:15px; margin:0 0 8px;">2. Sélectionner les articles de la bibliothèque</h2>
       <div id="litLibraryList" style="max-height:280px; overflow:auto; margin-bottom:12px;"></div>
@@ -1352,6 +1403,48 @@ function renderLitReviewAI(){
     });
   }
   paintLitLibraryList();
+
+  document.getElementById("importBatchBtn").addEventListener("click", async ()=>{
+    const urls = document.getElementById("batchUrls").value;
+    const texts = document.getElementById("batchTexts").value;
+    const resultEl = document.getElementById("batchResult");
+    if(!urls.trim() && !texts.trim()){ toast("Collez au moins un lien ou un texte."); return; }
+    resultEl.innerHTML = `<div class="muted" style="font-size:12.5px;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Import du lot en cours…</div>`;
+    try{
+      const res = await api("POST", "/api/library/import-batch", { urls, texts });
+      await refreshState();
+      paintLitLibraryList();
+      document.getElementById("batchUrls").value = "";
+      document.getElementById("batchTexts").value = "";
+      const okLine = `${res.created.length} référence(s) ajoutée(s).`;
+      const errLines = res.errors.map(e=>`⚠ ${escapeHtml(e.input)} — ${escapeHtml(e.error)}`).join("<br>");
+      resultEl.innerHTML = `<div style="font-size:12.5px;">${okLine}${res.errors.length ? "<br>"+errLines : ""}</div>`;
+      toast(okLine);
+    }catch(e){ errorToast(e); resultEl.innerHTML = ""; }
+  });
+
+  document.getElementById("zoteroFile").addEventListener("change", (e)=>{
+    const file = e.target.files && e.target.files[0];
+    if(!file) return;
+    const reader = new FileReader();
+    reader.onload = ()=>{ document.getElementById("zoteroContent").value = reader.result; };
+    reader.readAsText(file);
+  });
+  document.getElementById("importZoteroBtn").addEventListener("click", async ()=>{
+    const content = document.getElementById("zoteroContent").value;
+    const resultEl = document.getElementById("zoteroResult");
+    if(!content.trim()){ toast("Chargez ou collez d'abord un fichier .bib ou .ris."); return; }
+    resultEl.innerHTML = `<div class="muted" style="font-size:12.5px;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Import depuis Zotero…</div>`;
+    try{
+      const res = await api("POST", "/api/library/import-zotero", { content });
+      await refreshState();
+      paintLitLibraryList();
+      document.getElementById("zoteroContent").value = "";
+      document.getElementById("zoteroFile").value = "";
+      resultEl.innerHTML = `<div style="font-size:12.5px;">${res.count} référence(s) importée(s) depuis Zotero.</div>`;
+      toast(`${res.count} référence(s) importée(s) depuis Zotero.`);
+    }catch(e){ errorToast(e); resultEl.innerHTML = ""; }
+  });
 
   document.getElementById("genLitReviewBtn").addEventListener("click", async ()=>{
     const statusEl = document.getElementById("litReviewStatus");

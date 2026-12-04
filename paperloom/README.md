@@ -57,6 +57,15 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
   aucune fonction d'« humanisation » pour le faire passer comme non
   généré par IA** : une revue de littérature de thèse doit rester votre
   propre analyse critique.
+  L'import est aussi automatisé, comme dans les logiciels de gestion de
+  références : **import groupé** (plusieurs liens ou plusieurs textes
+  d'articles d'un coup, séparés par une ligne `---`), **extraction plus
+  fine du texte collé** (reconnaît une ligne de référence au format
+  « Auteur (Année). Titre. » quand elle est présente, sinon devine le
+  titre/l'année dans le texte), **détection automatique dans l'éditeur de
+  document** (coller un long texte dans « Nouveau document » propose de
+  l'ajouter comme source), et **import depuis Zotero** (fichier `.bib` ou
+  `.ris` exporté d'une collection Zotero, chargé ou collé directement).
 - **Recherche académique** : recherche en direct sur
   [OpenAlex](https://openalex.org/) (des centaines de millions de
   publications), avec repli automatique sur [Crossref](https://www.crossref.org/)

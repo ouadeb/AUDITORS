@@ -19,9 +19,11 @@ import keywords
 import research
 import storage
 import templates_lib
+import zotero_import
 from models import (
-    CitationCheckIn, CsvIn, DocumentIn, DraftIn, ImportIn, LibraryIn,
-    LitReviewIn, ResearchAddIn, SettingsIn, SimilarityIn, TextIn,
+    CitationCheckIn, CsvIn, DocumentIn, DraftIn, ImportBatchIn, ImportIn,
+    LibraryIn, LitReviewIn, ResearchAddIn, SettingsIn, SimilarityIn, TextIn,
+    ZoteroImportIn,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -318,6 +320,59 @@ def import_article(payload: ImportIn):
         raise HTTPException(400, "Collez un lien ou un texte d'article.")
     except importer.ImportError_ as exc:
         raise HTTPException(400, str(exc))
+
+
+def _save_imported(state, data, notes):
+    title = (data.get("title") or "").strip() or "(sans titre)"
+    entry, _ = _analyze_and_build_entry(
+        title, (data.get("authors") or "").strip(), (data.get("year") or "").strip(),
+        (data.get("source") or "").strip(), "Article",
+        (data.get("link") or (("https://doi.org/" + data["doi"]) if data.get("doi") else "")).strip(),
+        notes, (data.get("source_text") or data.get("abstract") or "").strip(),
+    )
+    state["library"].append(entry)
+    return entry
+
+
+@app.post("/api/library/import-batch")
+def import_batch(payload: ImportBatchIn):
+    state = storage.load()
+    created = []
+    errors = []
+    for line in [l.strip() for l in (payload.urls or "").splitlines() if l.strip()]:
+        try:
+            data = importer.fetch_url(line)
+            created.append(_save_imported(state, data, "Importé en lot (lien) — Revue de littérature IA."))
+        except importer.ImportError_ as exc:
+            errors.append({"input": line, "error": str(exc)})
+    for chunk in importer.split_batch_text(payload.texts or ""):
+        try:
+            data = importer.from_text(chunk)
+            created.append(_save_imported(state, data, "Importé en lot (texte) — Revue de littérature IA."))
+        except importer.ImportError_ as exc:
+            errors.append({"input": chunk[:80], "error": str(exc)})
+    if not created and not errors:
+        raise HTTPException(400, "Collez au moins un lien ou un texte d'article à importer.")
+    storage.save(state)
+    return {"created": created, "errors": errors}
+
+
+@app.post("/api/library/import-zotero")
+def import_zotero(payload: ZoteroImportIn):
+    content = (payload.content or "").strip()
+    if not content:
+        raise HTTPException(400, "Collez ou chargez d'abord un fichier .bib ou .ris exporté de Zotero.")
+    refs = zotero_import.parse_auto(content)
+    if not refs:
+        raise HTTPException(400, "Aucune référence reconnue (format BibTeX ou RIS attendu).")
+    state = storage.load()
+    created = []
+    for r in refs:
+        if not (r.get("title") or "").strip():
+            continue
+        created.append(_save_imported(state, r, "Importé depuis Zotero."))
+    storage.save(state)
+    return {"created": created, "count": len(created)}
 
 
 def _api_key_preview(key):

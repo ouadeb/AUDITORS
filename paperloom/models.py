@@ -63,3 +63,12 @@ class SettingsIn(BaseModel):
 class LitReviewIn(BaseModel):
     article_ids: List[str]
     topic: str = ""
+
+
+class ImportBatchIn(BaseModel):
+    urls: str = ""
+    texts: str = ""
+
+
+class ZoteroImportIn(BaseModel):
+    content: str = ""
