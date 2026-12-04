@@ -10,10 +10,16 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import analysis
 import citations
+import datalab
 import research
 import storage
-from models import CitationCheckIn, DocumentIn, LibraryIn, ResearchAddIn
+import templates_lib
+from models import (
+    CitationCheckIn, CsvIn, DocumentIn, DraftIn, LibraryIn, ResearchAddIn,
+    SimilarityIn, TextIn,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
@@ -218,6 +224,98 @@ def add_from_research(item: ResearchAddIn):
     state["library"].append(entry)
     storage.save(state)
     return {"item": entry, "duplicate": False}
+
+
+@app.get("/api/reference-articles")
+def get_reference_articles(q: str = ""):
+    q = (q or "").strip()
+    if not q:
+        return {"query": q, "source": None, "results": []}
+    results, source = research.reference_articles(q, limit=10)
+    return {"query": q, "source": source, "results": results}
+
+
+@app.get("/api/consensus")
+def get_consensus(q: str = ""):
+    q = (q or "").strip()
+    if not q:
+        raise HTTPException(400, "Indiquez un sujet à analyser.")
+    return research.consensus_signal(q)
+
+
+@app.post("/api/quality-audit")
+def post_quality_audit(payload: TextIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord un texte à analyser.")
+    return analysis.quality_audit(text)
+
+
+@app.post("/api/style-indicators")
+def post_style_indicators(payload: TextIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord un texte à analyser.")
+    return analysis.style_indicators(text)
+
+
+@app.post("/api/similarity")
+def post_similarity(payload: SimilarityIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord un texte à comparer.")
+    state = storage.load()
+    corpus = []
+    for d in state["documents"]:
+        if d["id"] == payload.exclude_doc_id:
+            continue
+        corpus.append({"id": d["id"], "label": d["title"], "text": d.get("content", "")})
+    for l in state["library"]:
+        note = l.get("notes", "")
+        if note:
+            corpus.append({"id": l["id"], "label": l["title"], "text": note})
+    return analysis.similarity_against(text, corpus)
+
+
+@app.post("/api/rewrite")
+def post_rewrite(payload: TextIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord un texte à reformuler.")
+    return analysis.rewrite_text(text)
+
+
+@app.post("/api/datalab/analyze")
+def post_datalab_analyze(payload: CsvIn):
+    try:
+        return datalab.analyze_csv(payload.csv)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.get("/api/draft-templates")
+def get_draft_templates():
+    return {"templates": templates_lib.list_templates()}
+
+
+@app.post("/api/documents/draft")
+def create_draft_document(payload: DraftIn):
+    template = templates_lib.get_template(payload.template_id)
+    if template is None:
+        raise HTTPException(404, "Modèle introuvable.")
+    state = storage.load()
+    now = storage.now_ms()
+    new_doc = {
+        "id": storage.new_id(),
+        "title": payload.title.strip() or template["name"],
+        "content": template["skeleton"],
+        "citations": [],
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    state["documents"].append(new_doc)
+    storage.save(state)
+    return new_doc
 
 
 if __name__ == "__main__":

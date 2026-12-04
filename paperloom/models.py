@@ -29,3 +29,21 @@ class ResearchAddIn(BaseModel):
     year: str = ""
     venue: str = ""
     doi: str = ""
+
+
+class TextIn(BaseModel):
+    text: str = ""
+
+
+class SimilarityIn(BaseModel):
+    text: str = ""
+    exclude_doc_id: str = ""
+
+
+class CsvIn(BaseModel):
+    csv: str = ""
+
+
+class DraftIn(BaseModel):
+    template_id: str
+    title: str = ""

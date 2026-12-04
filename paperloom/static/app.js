@@ -152,10 +152,18 @@ const VIEW_TITLES = {
   dashboard:"Tableau de bord",
   documents:"Mes documents",
   editor:"Document",
+  guided:"Document guidé",
   research:"Recherche académique",
+  refarticles:"Articles de référence",
   library:"Bibliothèque",
+  consensus:"Baromètre de consensus",
   citations:"Vérificateur de citations",
-  compare:"Comparateur de documents"
+  compare:"Comparateur de documents",
+  audit:"Audit qualité",
+  style:"Indicateurs de style",
+  similarity:"Similarité (locale)",
+  rewrite:"Réécriture",
+  datalab:"Atelier de données"
 };
 const VALID_VIEWS = Object.keys(VIEW_TITLES);
 
@@ -269,6 +277,24 @@ function render(){
   if(view === "library") return renderLibrary();
   if(view === "citations") return renderCitations();
   if(view === "compare") return renderCompare();
+  if(view === "guided") return renderGuided();
+  if(view === "refarticles") return renderRefArticles();
+  if(view === "consensus") return renderConsensus();
+  if(view === "audit") return renderAudit();
+  if(view === "style") return renderStyleIndicators();
+  if(view === "similarity") return renderSimilarity();
+  if(view === "rewrite") return renderRewrite();
+  if(view === "datalab") return renderDatalab();
+}
+
+/* ---- Disclaimer banner (shared) ---- */
+function disclaimerBanner(text){
+  return `<div class="card pad" style="border-color: var(--warning); background: var(--warning-soft);">
+    <div class="row gap-10" style="align-items:flex-start;">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" style="flex:none; margin-top:1px;"><circle cx="12" cy="12" r="9" stroke="var(--warning)" stroke-width="1.8"/><path d="M12 8v5M12 16v.1" stroke="var(--warning)" stroke-width="2" stroke-linecap="round"/></svg>
+      <div style="font-size:12.5px; line-height:1.5; color:var(--ink);">${escapeHtml(text)}</div>
+    </div>
+  </div>`;
 }
 
 /* ---- Dashboard ---- */
@@ -882,6 +908,307 @@ function renderCompare(){
   document.getElementById("goDocsBtn").addEventListener("click", ()=> navigate("documents"));
   const emptyBtn = document.getElementById("goDocsEmpty");
   if(emptyBtn) emptyBtn.addEventListener("click", ()=> navigate("documents"));
+}
+
+/* ---- Document guidé (structured skeletons, rule-based — not a chat AI) ---- */
+function renderGuided(){
+  root.innerHTML = `
+    <div>
+      <h1 style="font-size:22px; margin:0 0 6px;">Document guidé</h1>
+      <span class="note-chip">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v5M12 16.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Assistant de structuration par modèles (règles), pas une IA conversationnelle — il crée un squelette de plan que vous rédigez ensuite.
+      </span>
+    </div>
+    <div id="templateGrid" class="doc-grid"></div>
+  `;
+  const grid = document.getElementById("templateGrid");
+  grid.innerHTML = `<div class="muted" style="grid-column:1/-1;">Chargement des modèles…</div>`;
+  api("GET", "/api/draft-templates").then(({templates})=>{
+    grid.innerHTML = templates.map(t=>`
+      <div class="card result-card">
+        <div class="result-title">${escapeHtml(t.name)}</div>
+        <div class="result-meta">${escapeHtml(t.description)}</div>
+        <button class="btn primary" data-tpl="${t.id}" data-name="${escapeHtml(t.name)}">Créer à partir de ce modèle</button>
+      </div>`).join("");
+    grid.querySelectorAll("[data-tpl]").forEach(btn=>{
+      btn.addEventListener("click", async ()=>{
+        try{
+          const doc = await api("POST", "/api/documents/draft", { template_id: btn.dataset.tpl, title: btn.dataset.name });
+          await refreshState();
+          editingDocId = doc.id;
+          toast("Document créé à partir du modèle.");
+          navigate("editor");
+        }catch(e){ errorToast(e); }
+      });
+    });
+  }).catch(e=>{ grid.innerHTML = `<div class="muted" style="grid-column:1/-1;">${escapeHtml(e.message)}</div>`; });
+}
+
+/* ---- Articles de référence (most-cited results for a topic) ---- */
+function renderRefArticles(){
+  root.innerHTML = `
+    <div>
+      <h1 style="font-size:22px; margin:0 0 6px;">Articles de référence</h1>
+      <span class="note-chip">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v5M12 16.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Les publications les plus citées trouvées via OpenAlex/Crossref pour un sujet — un repère, pas une liste validée par des pairs.
+      </span>
+    </div>
+    <div class="search-box">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input class="input" id="refaQuery" placeholder="Sujet, domaine ou mot-clé…">
+    </div>
+    <div id="refaResults" class="doc-grid"></div>
+  `;
+  const holder = document.getElementById("refaResults");
+  const input = document.getElementById("refaQuery");
+  let token = 0;
+
+  async function run(q){
+    const my = ++token;
+    if(!q){ holder.innerHTML = `<div class="muted" style="grid-column:1/-1; text-align:center; padding:30px 0;">Entrez un sujet pour voir les articles les plus cités.</div>`; return; }
+    holder.innerHTML = `<div class="muted" style="grid-column:1/-1;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Recherche…</div>`;
+    let payload;
+    try{ payload = await api("GET", "/api/reference-articles?q=" + encodeURIComponent(q)); }
+    catch(e){ if(my!==token) return; holder.innerHTML = `<div class="muted">${escapeHtml(e.message)}</div>`; return; }
+    if(my !== token) return;
+    if(!payload.results.length){ holder.innerHTML = `<div class="muted" style="grid-column:1/-1; text-align:center; padding:30px 0;">Aucun résultat pour « ${escapeHtml(q)} ».</div>`; return; }
+    holder.innerHTML = payload.results.map(c=>`
+      <div class="card result-card">
+        <div class="result-top">
+          <div class="result-title">${escapeHtml(c.title)}</div>
+          <span class="pill neutral">${c.cited_by||0} citations</span>
+        </div>
+        <div class="result-meta">${escapeHtml(c.authors||"Auteur(s) non précisé(s)")} · ${escapeHtml(c.year||"s.d.")}${c.venue?" · "+escapeHtml(c.venue):""}</div>
+        ${c.doi ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>` : ""}
+      </div>`).join("");
+  }
+  input.addEventListener("input", debounce(e=>run(e.target.value.trim()), 450));
+  run("");
+}
+
+/* ---- Baromètre de consensus (literature-coverage heuristic, not real consensus) ---- */
+function renderConsensus(){
+  root.innerHTML = `
+    <div>
+      <h1 style="font-size:22px; margin:0 0 6px;">Baromètre de consensus</h1>
+    </div>
+    ${disclaimerBanner("Ce baromètre décrit la couverture de la littérature trouvée via OpenAlex/Crossref (volume, citations moyennes, étendue temporelle). Ce n'est pas une mesure du consensus scientifique réel sur le sujet.")}
+    <div class="search-box">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input class="input" id="consQuery" placeholder="Sujet à analyser…">
+    </div>
+    <div id="consResult"></div>
+  `;
+  const holder = document.getElementById("consResult");
+  const input = document.getElementById("consQuery");
+  let token = 0;
+  async function run(q){
+    const my = ++token;
+    if(!q){ holder.innerHTML = ""; return; }
+    holder.innerHTML = `<div class="muted"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Analyse…</div>`;
+    let r;
+    try{ r = await api("GET", "/api/consensus?q=" + encodeURIComponent(q)); }
+    catch(e){ if(my!==token) return; holder.innerHTML = `<div class="muted">${escapeHtml(e.message)}</div>`; return; }
+    if(my !== token) return;
+    holder.innerHTML = `
+      <div class="card pad">
+        <div style="font-weight:600; margin-bottom:10px;">${escapeHtml(r.label)}</div>
+        <div class="stat-grid">
+          <div class="card stat-card"><div class="stat-value num">${r.result_count}</div><div class="stat-label">Publications trouvées</div></div>
+          <div class="card stat-card"><div class="stat-value num">${r.avg_citations}</div><div class="stat-label">Citations moyennes</div></div>
+          <div class="card stat-card"><div class="stat-value num">${r.year_min ?? "—"}–${r.year_max ?? "—"}</div><div class="stat-label">Étendue temporelle</div></div>
+        </div>
+      </div>`;
+  }
+  input.addEventListener("input", debounce(e=>run(e.target.value.trim()), 500));
+}
+
+/* ---- Audit qualité (real heuristic writing metrics) ---- */
+function renderAudit(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Audit qualité</h1>
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Collez un texte à auditer</label>
+          <textarea class="input" id="auditInput" style="min-height:220px;" placeholder="Collez un paragraphe ou un document entier…"></textarea>
+        </div>
+        <button class="btn primary" id="runAuditBtn">Analyser</button>
+      </div>
+      <div class="card pad" id="auditResultCard" style="min-height:160px; display:flex; align-items:center; justify-content:center;">
+        <div class="muted" style="font-size:13.5px; text-align:center;">Le résultat de l'audit apparaîtra ici.</div>
+      </div>
+    </div>
+  `;
+  document.getElementById("runAuditBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("auditInput").value.trim();
+    if(!text){ toast("Collez d'abord un texte."); return; }
+    let r;
+    try{ r = await api("POST", "/api/quality-audit", { text }); } catch(e){ errorToast(e); return; }
+    const card = document.getElementById("auditResultCard");
+    card.style.display = "block";
+    card.innerHTML = `
+      <div class="stat-grid" style="margin-bottom:12px;">
+        <div class="card stat-card"><div class="stat-value num">${r.readability_score}</div><div class="stat-label">${escapeHtml(r.readability_label)}</div></div>
+        <div class="card stat-card"><div class="stat-value num">${r.avg_sentence_length}</div><div class="stat-label">Mots / phrase</div></div>
+        <div class="card stat-card"><div class="stat-value num">${r.lexical_diversity}</div><div class="stat-label">Richesse lexicale</div></div>
+        <div class="card stat-card"><div class="stat-value num">${r.passive_ratio}%</div><div class="stat-label">Tournures passives</div></div>
+      </div>
+      <div>${r.flags.map(f=>`
+        <div class="checklist-item">
+          ${f.ok
+            ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="var(--success)" stroke-width="1.8"/><path d="M8 12.5l2.5 2.5L16 9.5" stroke="var(--success)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+            : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="var(--warning)" stroke-width="1.8"/><path d="M12 8v5M12 16v.1" stroke="var(--warning)" stroke-width="1.8" stroke-linecap="round"/></svg>`}
+          <span>
+            <div style="font-size:13.5px; font-weight:500;">${escapeHtml(f.label)}</div>
+            ${!f.ok ? `<div class="faint" style="font-size:12px;">${escapeHtml(f.hint)}</div>` : ""}
+          </span>
+        </div>`).join("")}
+      </div>`;
+  });
+}
+
+/* ---- Indicateurs de style (replaces "AI detection" — explicitly not one) ---- */
+function renderStyleIndicators(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Indicateurs de style</h1>
+    ${disclaimerBanner("Ces signaux sont purement statistiques et indicatifs. Aucun outil, y compris celui-ci, ne peut détecter de façon fiable si un texte a été écrit par une IA. Ne vous en servez pas pour accuser qui que ce soit de fraude.")}
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Collez un texte</label>
+          <textarea class="input" id="styleInput" style="min-height:200px;"></textarea>
+        </div>
+        <button class="btn primary" id="runStyleBtn">Analyser</button>
+      </div>
+      <div class="card pad" id="styleResultCard" style="min-height:160px; display:flex; align-items:center; justify-content:center;">
+        <div class="muted" style="font-size:13.5px; text-align:center;">Le résultat apparaîtra ici.</div>
+      </div>
+    </div>
+  `;
+  document.getElementById("runStyleBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("styleInput").value.trim();
+    if(!text){ toast("Collez d'abord un texte."); return; }
+    let r;
+    try{ r = await api("POST", "/api/style-indicators", { text }); } catch(e){ errorToast(e); return; }
+    const card = document.getElementById("styleResultCard");
+    card.style.display = "block";
+    card.innerHTML = r.signals.map(s=>`
+      <div class="row between" style="padding:10px 0; border-bottom:1px solid var(--border);">
+        <div>
+          <div style="font-size:13.5px; font-weight:500;">${escapeHtml(s.label)}</div>
+          ${s.note ? `<div class="faint" style="font-size:12px;">${escapeHtml(s.note)}</div>` : ""}
+        </div>
+        <div class="num" style="font-weight:600;">${escapeHtml(String(s.value))}</div>
+      </div>`).join("");
+  });
+}
+
+/* ---- Similarité locale (replaces "plagiarism checker" — local corpus only) ---- */
+function renderSimilarity(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Similarité (locale)</h1>
+    ${disclaimerBanner("Comparaison locale uniquement, contre vos propres documents et références enregistrées. Aucune base de données externe ni le web ne sont consultés : ceci n'est pas un détecteur de plagiat académique complet.")}
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Collez un texte à comparer</label>
+          <textarea class="input" id="simInput" style="min-height:200px;"></textarea>
+        </div>
+        <button class="btn primary" id="runSimBtn">Comparer à ma bibliothèque</button>
+      </div>
+      <div class="card pad" id="simResultCard" style="min-height:160px; display:flex; align-items:center; justify-content:center;">
+        <div class="muted" style="font-size:13.5px; text-align:center;">Le résultat apparaîtra ici.</div>
+      </div>
+    </div>
+  `;
+  document.getElementById("runSimBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("simInput").value.trim();
+    if(!text){ toast("Collez d'abord un texte."); return; }
+    let r;
+    try{ r = await api("POST", "/api/similarity", { text }); } catch(e){ errorToast(e); return; }
+    const card = document.getElementById("simResultCard");
+    card.style.display = "block";
+    if(!r.matches.length){
+      card.innerHTML = `<div class="muted" style="text-align:center;">Aucun chevauchement notable avec vos documents ou références enregistrés.</div>`;
+      return;
+    }
+    card.innerHTML = r.matches.map(m=>`
+      <div class="row between" style="padding:10px 0; border-bottom:1px solid var(--border);">
+        <div style="font-size:13.5px; font-weight:500;">${escapeHtml(m.label || "(sans titre)")}</div>
+        <span class="pill ${m.overlap_pct>=50?"critical":m.overlap_pct>=20?"warning":"neutral"}">${m.overlap_pct}%</span>
+      </div>`).join("");
+  });
+}
+
+/* ---- Réécriture (mechanical synonym substitution — not generative AI) ---- */
+function renderRewrite(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Réécriture</h1>
+    ${disclaimerBanner("Reformulation mécanique par substitution de synonymes courants (pas une IA générative). Relisez et adaptez le résultat.")}
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Texte d'origine</label>
+          <textarea class="input" id="rwInput" style="min-height:220px;"></textarea>
+        </div>
+        <button class="btn primary" id="runRwBtn">Reformuler</button>
+      </div>
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Résultat</label>
+          <textarea class="input" id="rwOutput" style="min-height:220px;" readonly placeholder="Le résultat apparaîtra ici."></textarea>
+        </div>
+        <span class="faint" id="rwMeta" style="font-size:12px;"></span>
+      </div>
+    </div>
+  `;
+  document.getElementById("runRwBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("rwInput").value.trim();
+    if(!text){ toast("Collez d'abord un texte."); return; }
+    let r;
+    try{ r = await api("POST", "/api/rewrite", { text }); } catch(e){ errorToast(e); return; }
+    document.getElementById("rwOutput").value = r.rewritten;
+    document.getElementById("rwMeta").textContent = r.changed_word_count + " mot(s) remplacé(s) par un synonyme.";
+  });
+}
+
+/* ---- Atelier de données (real pandas-backed CSV stats) ---- */
+function renderDatalab(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Atelier de données</h1>
+    <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+      <div class="field">
+        <label class="field-label">Collez des données CSV (première ligne = en-têtes)</label>
+        <textarea class="input" id="csvInput" style="min-height:160px; font-family:var(--font-mono, monospace);" placeholder="colonne_a,colonne_b&#10;1,x&#10;2,y"></textarea>
+      </div>
+      <button class="btn primary" id="runCsvBtn" style="align-self:flex-start;">Analyser</button>
+    </div>
+    <div id="csvResult"></div>
+  `;
+  document.getElementById("runCsvBtn").addEventListener("click", async ()=>{
+    const csv = document.getElementById("csvInput").value;
+    if(!csv.trim()){ toast("Collez d'abord des données CSV."); return; }
+    let r;
+    try{ r = await api("POST", "/api/datalab/analyze", { csv }); } catch(e){ errorToast(e); return; }
+    const holder = document.getElementById("csvResult");
+    holder.innerHTML = `
+      <div class="card pad table-wrap">
+        <div class="faint" style="font-size:12.5px; margin-bottom:10px;">${r.row_count} ligne(s) · ${r.column_count} colonne(s)</div>
+        <table class="data-table">
+          <thead><tr><th>Colonne</th><th>Type</th><th>N</th><th>Moyenne / Top</th><th>Écart-type / Unique</th><th>Min / Fréq.</th><th>Max / —</th></tr></thead>
+          <tbody>
+            ${r.columns.map(c=> c.kind === "numérique" ? `
+              <tr><td>${escapeHtml(c.name)}</td><td>${c.kind}</td><td class="num">${c.count}</td><td class="num">${c.mean}</td><td class="num">${c.std}</td><td class="num">${c.min}</td><td class="num">${c.max}</td></tr>
+            ` : `
+              <tr><td>${escapeHtml(c.name)}</td><td>${c.kind}</td><td class="num">${c.count}</td><td>${escapeHtml(c.top)}</td><td class="num">${c.unique}</td><td class="num">${c.top_freq}</td><td>—</td></tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>`;
+  });
 }
 
 /* ===================== Init ===================== */

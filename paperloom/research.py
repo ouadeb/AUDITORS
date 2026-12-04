@@ -117,3 +117,57 @@ def search_references(query, limit=12):
         return results, "crossref"
 
     return [], None
+
+
+def reference_articles(query, limit=10):
+    """Most-cited results for a query — a heuristic "seminal papers" finder,
+    not a curated or vetted list."""
+    results, source = search_references(query, limit=max(limit, 20))
+    ranked = sorted(results, key=lambda r: r.get("cited_by") or 0, reverse=True)
+    return ranked[:limit], source
+
+
+def consensus_signal(query):
+    """Describes the literature returned for a query (volume, average citations,
+    time span) as a heuristic. This is NOT a measure of scientific consensus —
+    it only summarizes search-result metadata.
+    """
+    results, source = search_references(query, limit=30)
+    if not results:
+        return {
+            "query": query, "source": None, "result_count": 0,
+            "avg_citations": 0, "year_min": None, "year_max": None,
+            "label": "Aucune publication trouvée pour cette requête.",
+            "disclaimer": (
+                "Ce baromètre décrit uniquement la couverture de la littérature trouvée "
+                "via OpenAlex/Crossref (volume, citations moyennes, étendue temporelle). "
+                "Ce n'est pas une mesure du consensus scientifique réel sur le sujet."
+            ),
+        }
+
+    years = [int(r["year"]) for r in results if r.get("year") and r["year"].isdigit()]
+    citations = [r.get("cited_by") or 0 for r in results]
+    avg_citations = round(sum(citations) / len(citations), 1) if citations else 0
+    year_min = min(years) if years else None
+    year_max = max(years) if years else None
+
+    count = len(results)
+    if count < 4:
+        label = "Littérature limitée : peu de publications indexées trouvées pour cette requête."
+    elif year_max and year_min and (year_max - year_min) <= 6 and avg_citations < 15:
+        label = "Sujet probablement récent et actif : publications groupées sur une période courte."
+    elif avg_citations >= 50:
+        label = "Littérature établie et largement citée sur ce sujet."
+    else:
+        label = "Littérature étendue mais hétérogène : volume correct, citations variables."
+
+    return {
+        "query": query, "source": source, "result_count": count,
+        "avg_citations": avg_citations, "year_min": year_min, "year_max": year_max,
+        "label": label,
+        "disclaimer": (
+            "Ce baromètre décrit uniquement la couverture de la littérature trouvée "
+            "via OpenAlex/Crossref (volume, citations moyennes, étendue temporelle). "
+            "Ce n'est pas une mesure du consensus scientifique réel sur le sujet."
+        ),
+    }
