@@ -1,0 +1,226 @@
+"""PaperLoom — academic writing assistant (local app).
+
+Run with:
+    python paperloom/app.py
+Then open http://localhost:8000
+"""
+import os
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+import citations
+import research
+import storage
+from models import CitationCheckIn, DocumentIn, LibraryIn, ResearchAddIn
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+
+app = FastAPI(title="PaperLoom")
+app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
+
+
+@app.get("/")
+def index():
+    return FileResponse(os.path.join(BASE_DIR, "templates", "index.html"))
+
+
+@app.get("/api/state")
+def get_state():
+    return storage.load()
+
+
+@app.post("/api/documents")
+def create_document(doc: DocumentIn):
+    state = storage.load()
+    now = storage.now_ms()
+    new_doc = {
+        "id": storage.new_id(),
+        "title": doc.title.strip() or "Sans titre",
+        "content": doc.content,
+        "citations": doc.citations,
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    state["documents"].append(new_doc)
+    storage.save(state)
+    return new_doc
+
+
+@app.put("/api/documents/{doc_id}")
+def update_document(doc_id: str, doc: DocumentIn):
+    state = storage.load()
+    target = next((d for d in state["documents"] if d["id"] == doc_id), None)
+    if target is None:
+        raise HTTPException(404, "Document introuvable")
+    target["title"] = doc.title.strip() or "Sans titre"
+    target["content"] = doc.content
+    target["citations"] = doc.citations
+    target["updatedAt"] = storage.now_ms()
+    storage.save(state)
+    return target
+
+
+@app.delete("/api/documents/{doc_id}")
+def delete_document(doc_id: str):
+    state = storage.load()
+    before = len(state["documents"])
+    state["documents"] = [d for d in state["documents"] if d["id"] != doc_id]
+    if len(state["documents"]) == before:
+        raise HTTPException(404, "Document introuvable")
+    storage.save(state)
+    return {"ok": True}
+
+
+def _analyze_and_build_entry(title, authors, year, source, type_, link, notes):
+    combined = f"{authors} ({year}). {title}. {source}. {link}".strip()
+    result = citations.analyze_citation(combined)
+    entry = {
+        "id": storage.new_id(),
+        "title": title,
+        "authors": authors,
+        "year": year,
+        "source": source,
+        "type": type_,
+        "link": link,
+        "notes": notes,
+        "verified": result["status"]["cls"] == "success",
+        "score": result["score"],
+        "addedAt": storage.now_ms(),
+    }
+    return entry, result
+
+
+@app.post("/api/library")
+def add_library_item(item: LibraryIn):
+    if not item.title.strip():
+        raise HTTPException(400, "Le titre est obligatoire.")
+    state = storage.load()
+    entry, result = _analyze_and_build_entry(
+        item.title.strip(), item.authors.strip(), item.year.strip(),
+        item.source.strip(), item.type, item.link.strip(), item.notes.strip(),
+    )
+    state["library"].append(entry)
+    storage.save(state)
+    return {"item": entry, "analysis": result}
+
+
+@app.put("/api/library/{item_id}/reverify")
+def reverify_library_item(item_id: str):
+    state = storage.load()
+    target = next((l for l in state["library"] if l["id"] == item_id), None)
+    if target is None:
+        raise HTTPException(404, "Référence introuvable")
+    combined = f"{target['authors']} ({target['year']}). {target['title']}. {target['source']}. {target.get('link', '')}"
+    result = citations.analyze_citation(combined)
+    target["verified"] = result["status"]["cls"] == "success"
+    target["score"] = result["score"]
+    storage.save(state)
+    return {"item": target, "analysis": result}
+
+
+@app.delete("/api/library/{item_id}")
+def delete_library_item(item_id: str):
+    state = storage.load()
+    before = len(state["library"])
+    state["library"] = [l for l in state["library"] if l["id"] != item_id]
+    if len(state["library"]) == before:
+        raise HTTPException(404, "Référence introuvable")
+    for d in state["documents"]:
+        d["citations"] = [c for c in d.get("citations", []) if c != item_id]
+    storage.save(state)
+    return {"ok": True}
+
+
+@app.post("/api/citations/check")
+def check_citation(payload: CitationCheckIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Collez d'abord une référence à analyser.")
+    state = storage.load()
+    if state["credits"] <= 0:
+        raise HTTPException(402, "Crédits insuffisants. Rechargez depuis l'en-tête.")
+    result = citations.analyze_citation(text)
+    state["credits"] -= 1
+    storage.save(state)
+    return {"analysis": result, "credits": state["credits"]}
+
+
+@app.post("/api/citations/save")
+def save_checked_citation(payload: CitationCheckIn):
+    text = (payload.text or "").strip()
+    if not text:
+        raise HTTPException(400, "Rien à enregistrer.")
+    state = storage.load()
+    result = citations.analyze_citation(text)
+    entry = {
+        "id": storage.new_id(),
+        "title": text[:90],
+        "authors": "", "year": "", "source": "", "type": "Article", "link": "",
+        "notes": "Ajoutée depuis le vérificateur de citations.",
+        "verified": result["status"]["cls"] == "success",
+        "score": result["score"],
+        "addedAt": storage.now_ms(),
+    }
+    state["library"].append(entry)
+    storage.save(state)
+    return entry
+
+
+@app.post("/api/credits/recharge")
+def recharge_credits():
+    state = storage.load()
+    state["credits"] += 20
+    storage.save(state)
+    return {"credits": state["credits"]}
+
+
+@app.post("/api/reset")
+def reset_data():
+    state = storage.seed()
+    storage.save(state)
+    return state
+
+
+@app.get("/api/research")
+def do_research(q: str = ""):
+    q = (q or "").strip()
+    if not q:
+        return {"query": q, "source": None, "results": []}
+    results, source = research.search_references(q, limit=12)
+    return {"query": q, "source": source, "results": results}
+
+
+@app.post("/api/library/from-research")
+def add_from_research(item: ResearchAddIn):
+    state = storage.load()
+    dup = next(
+        (l for l in state["library"] if l["title"] == item.title and l["year"] == item.year),
+        None,
+    )
+    if dup:
+        return {"item": dup, "duplicate": True}
+    link = f"https://doi.org/{item.doi}" if item.doi else ""
+    entry = {
+        "id": storage.new_id(),
+        "title": item.title,
+        "authors": item.authors,
+        "year": item.year,
+        "source": item.venue,
+        "type": "Article",
+        "link": link,
+        "notes": "Ajoutée depuis la recherche académique.",
+        "verified": True,
+        "score": 90,
+        "addedAt": storage.now_ms(),
+    }
+    state["library"].append(entry)
+    storage.save(state)
+    return {"item": entry, "duplicate": False}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=8000)

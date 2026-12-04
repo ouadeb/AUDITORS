@@ -1,0 +1,900 @@
+(function(){
+"use strict";
+
+/* ===================== API helpers ===================== */
+async function api(method, path, body){
+  let res;
+  try{
+    res = await fetch(path, {
+      method,
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }catch(e){
+    throw new Error("Impossible de contacter le serveur local de PaperLoom. Vérifiez que `python paperloom/app.py` est bien lancé.");
+  }
+  let data = null;
+  try{ data = await res.json(); }catch(e){ /* no body */ }
+  if(!res.ok){
+    const msg = (data && data.detail) ? data.detail : ("Erreur serveur (" + res.status + ")");
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+/* ===================== App state ===================== */
+let state = { credits: 0, documents: [], library: [] };
+let editingDocId = null;
+let compareSelection = [];
+let researchToken = 0;
+
+async function refreshState(){
+  state = await api("GET", "/api/state");
+}
+
+/* ===================== Theme ===================== */
+const THEME_KEY = "paperloom.theme";
+function applyTheme(mode){
+  const root = document.documentElement;
+  if(mode === "light" || mode === "dark"){ root.setAttribute("data-theme", mode); }
+  else{ root.removeAttribute("data-theme"); }
+}
+(function initTheme(){
+  let saved = null;
+  try{ saved = localStorage.getItem(THEME_KEY); }catch(e){}
+  applyTheme(saved);
+})();
+document.getElementById("themeBtn").addEventListener("click", function(){
+  let current = null;
+  try{ current = localStorage.getItem(THEME_KEY); }catch(e){}
+  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const effectiveNow = current || (prefersDark ? "dark" : "light");
+  const next = effectiveNow === "dark" ? "light" : "dark";
+  try{ localStorage.setItem(THEME_KEY, next); }catch(e){}
+  applyTheme(next);
+});
+
+/* ===================== Toasts ===================== */
+function toast(msg){
+  const stack = document.getElementById("toastStack");
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  stack.appendChild(el);
+  setTimeout(()=>{ el.style.opacity="0"; el.style.transition="opacity .25s"; setTimeout(()=>el.remove(), 260); }, 2600);
+}
+function errorToast(err){
+  toast(err && err.message ? err.message : "Une erreur est survenue.");
+}
+
+/* ===================== Modal confirm ===================== */
+function confirmModal(title, body, confirmLabel, onConfirm){
+  const scrim = document.createElement("div");
+  scrim.className = "modal-scrim";
+  scrim.innerHTML = `
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3>${escapeHtml(title)}</h3>
+      <div class="muted" style="font-size:13.5px; line-height:1.5;">${escapeHtml(body)}</div>
+      <div class="row gap-10" style="justify-content:flex-end;">
+        <button class="btn" data-x="cancel">Annuler</button>
+        <button class="btn danger" data-x="ok">${escapeHtml(confirmLabel)}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(scrim);
+  scrim.addEventListener("click", function(e){
+    if(e.target === scrim){ scrim.remove(); return; }
+    const act = e.target.closest("[data-x]");
+    if(!act) return;
+    if(act.dataset.x === "ok"){ onConfirm(); }
+    scrim.remove();
+  });
+}
+
+function escapeHtml(s){
+  return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function fmtDate(ts){
+  const d = new Date(ts);
+  return d.toLocaleDateString("fr-FR", { day:"2-digit", month:"short", year:"numeric" });
+}
+function wordCount(text){
+  const t = (text||"").trim();
+  if(!t) return 0;
+  return t.split(/\s+/).filter(Boolean).length;
+}
+function normalize(s){
+  return (s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"");
+}
+function debounce(fn, ms){
+  let t = null;
+  return function(...args){
+    clearTimeout(t);
+    t = setTimeout(()=>fn.apply(this,args), ms);
+  };
+}
+
+/* ===================== Scoring (display only; source of truth is the server for citations) ===================== */
+function computeDocScore(doc){
+  const wc = wordCount(doc.content);
+  const linked = (doc.citations||[]).length;
+  if(wc === 0) return 0;
+  let s = Math.round(Math.min(70, wc/12) + linked*7.5);
+  return Math.max(0, Math.min(100, s));
+}
+function scoreBand(score){
+  if(score >= 75) return { label:"Solide", cls:"success" };
+  if(score >= 45) return { label:"À renforcer", cls:"warning" };
+  return { label:"Insuffisant", cls:"critical" };
+}
+function ringColor(cls){
+  if(cls==="success") return "var(--success)";
+  if(cls==="warning") return "var(--warning)";
+  return "var(--critical)";
+}
+function scoreRing(score){
+  const band = scoreBand(score);
+  const r = 18, c = 2*Math.PI*r;
+  const off = c * (1 - score/100);
+  return `<div class="score-ring">
+    <svg width="46" height="46" viewBox="0 0 46 46">
+      <circle cx="23" cy="23" r="${r}" fill="none" stroke="var(--border)" stroke-width="5"/>
+      <circle cx="23" cy="23" r="${r}" fill="none" stroke="${ringColor(band.cls)}" stroke-width="5"
+        stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}"/>
+    </svg>
+    <span>${score}</span>
+  </div>`;
+}
+
+/* ===================== Nav / routing ===================== */
+const VIEW_TITLES = {
+  dashboard:"Tableau de bord",
+  documents:"Mes documents",
+  editor:"Document",
+  research:"Recherche académique",
+  library:"Bibliothèque",
+  citations:"Vérificateur de citations",
+  compare:"Comparateur de documents"
+};
+const VALID_VIEWS = Object.keys(VIEW_TITLES);
+
+function currentView(){
+  const h = (location.hash || "").replace("#","");
+  return VALID_VIEWS.includes(h) ? h : "dashboard";
+}
+function navigate(view){
+  if(location.hash === "#"+view){ render(); }
+  else{ location.hash = view; }
+}
+window.addEventListener("hashchange", render);
+
+document.querySelectorAll(".nav-item[data-view]").forEach(btn=>{
+  btn.addEventListener("click", ()=> navigate(btn.dataset.view));
+});
+document.querySelector('[data-action="new-doc"]').addEventListener("click", ()=>{
+  editingDocId = null;
+  navigate("editor");
+});
+
+/* Mobile sidebar */
+const sidebar = document.getElementById("sidebar");
+const scrim = document.getElementById("scrim");
+document.getElementById("menuBtn").addEventListener("click", ()=>{
+  sidebar.classList.add("open"); scrim.classList.add("show");
+});
+scrim.addEventListener("click", ()=>{
+  sidebar.classList.remove("open"); scrim.classList.remove("show");
+});
+function closeMobileNav(){ sidebar.classList.remove("open"); scrim.classList.remove("show"); }
+
+/* ===================== Top bar: credits / avatar / bell ===================== */
+function refreshTopbar(){
+  document.getElementById("creditsValue").textContent = state.credits;
+  document.getElementById("bellDot").style.display = state.credits <= 3 ? "inline-block" : "none";
+}
+document.getElementById("creditsChip").addEventListener("click", ()=>{
+  confirmModal(
+    "Recharger les crédits (démo)",
+    "Ceci est un compteur local de démonstration : aucun paiement réel n'est effectué. 20 crédits seront ajoutés.",
+    "Ajouter 20 crédits",
+    async ()=>{
+      try{
+        await api("POST", "/api/credits/recharge");
+        await refreshState();
+        refreshTopbar();
+        render();
+        toast("20 crédits ajoutés (démo)");
+      }catch(e){ errorToast(e); }
+    }
+  );
+});
+document.getElementById("bellBtn").addEventListener("click", ()=>{
+  if(state.credits <= 3) toast("Crédits faibles : il vous reste " + state.credits + ".");
+  else toast("Aucune nouvelle notification.");
+});
+document.getElementById("avatarBtn").addEventListener("click", function(e){
+  e.stopPropagation();
+  let existing = document.getElementById("avatarMenu");
+  if(existing){ existing.remove(); return; }
+  const menu = document.createElement("div");
+  menu.className = "menu-pop";
+  menu.id = "avatarMenu";
+  menu.innerHTML = `
+    <button data-x="reset">Réinitialiser les données de démo</button>
+    <button data-x="about">À propos de PaperLoom</button>
+  `;
+  this.parentElement.appendChild(menu);
+  menu.addEventListener("click", function(ev){
+    const b = ev.target.closest("button");
+    if(!b) return;
+    if(b.dataset.x === "reset"){
+      confirmModal("Réinitialiser les données", "Tous les documents, références et crédits seront remplacés par les données d'exemple d'origine. Vos documents actuels seront perdus.", "Réinitialiser", async ()=>{
+        try{
+          await api("POST", "/api/reset");
+          await refreshState();
+          refreshTopbar();
+          navigate("dashboard");
+          render();
+          toast("Données réinitialisées.");
+        }catch(e){ errorToast(e); }
+      });
+    } else if(b.dataset.x === "about"){
+      toast("PaperLoom — application locale avec recherche académique en direct (OpenAlex / Crossref).");
+    }
+    menu.remove();
+  });
+});
+document.addEventListener("click", function(e){
+  const menu = document.getElementById("avatarMenu");
+  if(menu && !e.target.closest("#avatarMenu") && e.target.id !== "avatarBtn"){ menu.remove(); }
+});
+
+/* ===================== Renderers ===================== */
+const root = document.getElementById("viewRoot");
+
+function render(){
+  closeMobileNav();
+  const view = currentView();
+  document.getElementById("viewTitle").textContent = VIEW_TITLES[view];
+  document.querySelectorAll(".nav-item[data-view]").forEach(b=>{
+    b.classList.toggle("active", b.dataset.view === view);
+  });
+  refreshTopbar();
+
+  if(view === "dashboard") return renderDashboard();
+  if(view === "documents") return renderDocuments();
+  if(view === "editor") return renderEditor();
+  if(view === "research") return renderResearch();
+  if(view === "library") return renderLibrary();
+  if(view === "citations") return renderCitations();
+  if(view === "compare") return renderCompare();
+}
+
+/* ---- Dashboard ---- */
+function renderDashboard(){
+  const docs = [...state.documents].sort((a,b)=>b.updatedAt-a.updatedAt);
+  const verifiedCount = state.library.filter(l=>l.verified).length;
+  const avgScore = docs.length ? Math.round(docs.reduce((s,d)=>s+computeDocScore(d),0)/docs.length) : null;
+
+  root.innerHTML = `
+    <div>
+      <h1 style="font-size:24px; margin:0 0 4px;">Tableau de bord</h1>
+      <div class="muted" style="font-size:14px;">Bonjour 👋 — voici le résumé de votre activité.</div>
+    </div>
+
+    <div class="stat-grid">
+      <div class="card stat-card">
+        <div class="stat-top"><div class="stat-icon">${iconDoc()}</div></div>
+        <div class="stat-value num">${docs.length}</div>
+        <div class="stat-label">Documents</div>
+      </div>
+      <div class="card stat-card">
+        <div class="stat-top"><div class="stat-icon">${iconCheck()}</div></div>
+        <div class="stat-value num">${verifiedCount}</div>
+        <div class="stat-label">Citations vérifiées</div>
+        <div class="stat-sub">sur ${state.library.length} dans la bibliothèque</div>
+      </div>
+      <div class="card stat-card">
+        <div class="stat-top"><div class="stat-icon">${iconChart()}</div></div>
+        <div class="stat-value num">${avgScore===null ? "—" : avgScore}</div>
+        <div class="stat-label">Score moyen</div>
+      </div>
+      <div class="card stat-card">
+        <div class="stat-top"><div class="stat-icon">${iconCoin()}</div></div>
+        <div class="stat-value num">${state.credits}</div>
+        <div class="stat-label">Crédits restants</div>
+        <button class="btn" style="margin-top:4px;" id="rechargeBtn2">Recharger (démo)</button>
+      </div>
+    </div>
+
+    <div class="card pad">
+      <div class="section-head" style="margin-bottom:14px;">
+        <h2>Documents récents</h2>
+        <div class="row gap-10">
+          <div class="search-box" style="width:220px;">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <input class="input" id="dashSearch" placeholder="Rechercher un document…">
+          </div>
+          <button class="btn primary" id="dashNewDoc">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            Nouveau document
+          </button>
+        </div>
+      </div>
+      <div id="dashDocList"></div>
+    </div>
+  `;
+
+  document.getElementById("rechargeBtn2").addEventListener("click", ()=> document.getElementById("creditsChip").click());
+  document.getElementById("dashNewDoc").addEventListener("click", ()=>{ editingDocId=null; navigate("editor"); });
+
+  function paintList(filter){
+    const q = normalize(filter||"");
+    const filtered = q ? docs.filter(d=>normalize(d.title).includes(q)) : docs;
+    const holder = document.getElementById("dashDocList");
+    if(!docs.length){
+      holder.innerHTML = emptyStateHtml("Aucun document pour le moment", "Créez votre premier document pour commencer à suivre vos citations et votre score.", "Créer votre premier document", "newDocEmpty");
+      bindEmptyCta("newDocEmpty");
+      return;
+    }
+    if(!filtered.length){
+      holder.innerHTML = `<div class="muted" style="padding:24px 0; text-align:center;">Aucun document ne correspond à « ${escapeHtml(filter)} ».</div>`;
+      return;
+    }
+    holder.innerHTML = `<div class="doc-grid">${filtered.map(docCardHtml).join("")}</div>`;
+    bindDocCards(holder);
+  }
+  paintList("");
+  document.getElementById("dashSearch").addEventListener("input", e=> paintList(e.target.value));
+}
+
+function iconDoc(){ return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M7 3h7l4 4v14H7z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`; }
+function iconCheck(){ return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M12 3l7 3v6c0 5-3 8-7 9-4-1-7-4-7-9V6z" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>`; }
+function iconChart(){ return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M5 20V8M12 20V4M19 20v-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`; }
+function iconCoin(){ return `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/></svg>`; }
+
+function emptyStateHtml(title, body, cta, ctaId){
+  return `<div class="empty-state">
+    <svg class="empty-icon" width="44" height="44" viewBox="0 0 24 24" fill="none"><path d="M7 3h7l4 4v14H7z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+    <div>
+      <div style="font-weight:600; font-size:15px; margin-bottom:4px;">${escapeHtml(title)}</div>
+      <div class="muted" style="font-size:13.5px; max-width:360px;">${escapeHtml(body)}</div>
+    </div>
+    <button class="btn primary" id="${ctaId}">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+      ${escapeHtml(cta)}
+    </button>
+  </div>`;
+}
+function bindEmptyCta(id){
+  const el = document.getElementById(id);
+  if(el) el.addEventListener("click", ()=>{ editingDocId=null; navigate("editor"); });
+}
+
+function docCardHtml(d){
+  const score = computeDocScore(d);
+  const band = scoreBand(score);
+  const snippet = (d.content||"").slice(0,120).replace(/\n/g," ");
+  return `<div class="card doc-card" data-doc="${d.id}">
+    <div class="doc-card-top">
+      <div class="doc-title">${escapeHtml(d.title || "Sans titre")}</div>
+      <span class="pill ${band.cls}">${score}</span>
+    </div>
+    <div class="doc-snippet">${escapeHtml(snippet) || "<em>Document vide.</em>"}</div>
+    <div class="doc-meta">
+      <span>${wordCount(d.content)} mots · ${(d.citations||[]).length} citation(s)</span>
+      <span>${fmtDate(d.updatedAt)}</span>
+    </div>
+  </div>`;
+}
+function bindDocCards(scope){
+  scope.querySelectorAll("[data-doc]").forEach(card=>{
+    card.addEventListener("click", ()=>{ editingDocId = card.dataset.doc; navigate("editor"); });
+  });
+}
+
+/* ---- Documents list (full) ---- */
+function renderDocuments(){
+  const docs = [...state.documents].sort((a,b)=>b.updatedAt-a.updatedAt);
+  root.innerHTML = `
+    <div class="section-head">
+      <h1 style="font-size:22px; margin:0;">Mes documents</h1>
+      <div class="row gap-10">
+        <button class="btn" id="goCompareBtn" ${compareSelection.length<2?"disabled":""}>
+          Comparer la sélection (${compareSelection.length})
+        </button>
+        <button class="btn primary" id="newDocTop">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          Nouveau document
+        </button>
+      </div>
+    </div>
+    <div class="card pad">
+      ${docs.length ? `<div class="doc-grid" id="docGridFull"></div>` : emptyStateHtml("Aucun document", "Vos documents apparaîtront ici dès que vous en créerez un.", "Créer un document", "emptyDocsTop")}
+    </div>
+  `;
+  document.getElementById("newDocTop").addEventListener("click", ()=>{ editingDocId=null; navigate("editor"); });
+  bindEmptyCta("emptyDocsTop");
+  document.getElementById("goCompareBtn").addEventListener("click", ()=>{ if(compareSelection.length>=2) navigate("compare"); });
+
+  const grid = document.getElementById("docGridFull");
+  if(grid){
+    grid.innerHTML = docs.map(d=>{
+      const score = computeDocScore(d);
+      const band = scoreBand(score);
+      const checked = compareSelection.includes(d.id) ? "checked" : "";
+      return `<div class="card doc-card" style="cursor:default;">
+        <label class="checkbox-row" style="margin-bottom:-2px;">
+          <input type="checkbox" data-cmp="${d.id}" ${checked}>
+          Sélectionner pour comparer
+        </label>
+        <div data-doc="${d.id}" style="cursor:pointer; display:flex; flex-direction:column; gap:10px;">
+          <div class="doc-card-top">
+            <div class="doc-title">${escapeHtml(d.title || "Sans titre")}</div>
+            <span class="pill ${band.cls}">${score}</span>
+          </div>
+          <div class="doc-snippet">${escapeHtml((d.content||"").slice(0,120).replace(/\n/g," ")) || "<em>Document vide.</em>"}</div>
+          <div class="doc-meta">
+            <span>${wordCount(d.content)} mots · ${(d.citations||[]).length} citation(s)</span>
+            <span>${fmtDate(d.updatedAt)}</span>
+          </div>
+        </div>
+      </div>`;
+    }).join("");
+    bindDocCards(grid);
+    grid.querySelectorAll("[data-cmp]").forEach(cb=>{
+      cb.addEventListener("click", e=> e.stopPropagation());
+      cb.addEventListener("change", e=>{
+        const id = e.target.dataset.cmp;
+        if(e.target.checked){
+          if(compareSelection.length >= 3){ e.target.checked = false; toast("Vous pouvez comparer 3 documents au maximum."); return; }
+          compareSelection.push(id);
+        } else {
+          compareSelection = compareSelection.filter(x=>x!==id);
+        }
+        document.getElementById("goCompareBtn").disabled = compareSelection.length < 2;
+        document.getElementById("goCompareBtn").textContent = `Comparer la sélection (${compareSelection.length})`;
+      });
+    });
+  }
+}
+
+/* ---- Editor ---- */
+function renderEditor(){
+  const doc = editingDocId ? state.documents.find(d=>d.id===editingDocId) : null;
+  const isNew = !doc;
+  const draftTitle = doc ? doc.title : "";
+  const draftContent = doc ? doc.content : "";
+  const linked = doc ? (doc.citations||[]) : [];
+
+  root.innerHTML = `
+    <div class="section-head">
+      <h1 style="font-size:22px; margin:0;">${isNew ? "Nouveau document" : "Modifier le document"}</h1>
+      <div class="row gap-10">
+        ${isNew ? "" : `<button class="btn danger" id="delDocBtn">Supprimer</button>`}
+        <button class="btn" id="cancelEditBtn">Annuler</button>
+        <button class="btn primary" id="saveDocBtn">Enregistrer</button>
+      </div>
+    </div>
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="field">
+          <label class="field-label" for="docTitle">Titre</label>
+          <input class="input" id="docTitle" placeholder="Titre du document" value="${escapeHtml(draftTitle)}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="docContent">Contenu</label>
+          <textarea class="input" id="docContent" style="min-height:260px;" placeholder="Rédigez ou collez votre texte ici…">${escapeHtml(draftContent)}</textarea>
+        </div>
+        <div class="row between faint" style="font-size:12.5px;">
+          <span id="liveWordCount">${wordCount(draftContent)} mots</span>
+          <span>Score estimé : <span id="liveScore" class="num">0</span>/100</span>
+        </div>
+      </div>
+      <div class="card pad">
+        <div class="row between" style="margin-bottom:10px;">
+          <h2 style="font-size:15px; margin:0;">Citations liées</h2>
+          <span class="faint" style="font-size:12px;">${linked.length} liée(s)</span>
+        </div>
+        ${state.library.length ? `<div id="citeChecklist"></div>` : `<div class="muted" style="font-size:13px;">Votre bibliothèque est vide. Ajoutez des références depuis « Bibliothèque » ou « Recherche académique » pour les lier ici.</div>`}
+      </div>
+    </div>
+  `;
+
+  const linkedSet = new Set(linked);
+  const checklistEl = document.getElementById("citeChecklist");
+  function paintChecklist(){
+    if(!checklistEl) return;
+    checklistEl.innerHTML = state.library.map(l=>{
+      const on = linkedSet.has(l.id);
+      return `<label class="checklist-item" style="cursor:pointer;">
+        <input type="checkbox" data-lib="${l.id}" ${on?"checked":""} style="margin-top:3px; accent-color:var(--primary);">
+        <span>
+          <div style="font-weight:500; font-size:13.5px;">${escapeHtml(l.title)}</div>
+          <div class="faint" style="font-size:11.5px;">${escapeHtml(l.authors)} · ${escapeHtml(l.year)}</div>
+        </span>
+      </label>`;
+    }).join("");
+    checklistEl.querySelectorAll("[data-lib]").forEach(cb=>{
+      cb.addEventListener("change", e=>{
+        const id = e.target.dataset.lib;
+        if(e.target.checked) linkedSet.add(id); else linkedSet.delete(id);
+        updateLiveScore();
+      });
+    });
+  }
+  paintChecklist();
+
+  function updateLiveScore(){
+    const content = document.getElementById("docContent").value;
+    const tempDoc = { content, citations: Array.from(linkedSet) };
+    document.getElementById("liveWordCount").textContent = wordCount(content) + " mots";
+    document.getElementById("liveScore").textContent = computeDocScore(tempDoc);
+  }
+  document.getElementById("docContent").addEventListener("input", updateLiveScore);
+  updateLiveScore();
+
+  document.getElementById("cancelEditBtn").addEventListener("click", ()=> navigate("documents"));
+
+  document.getElementById("saveDocBtn").addEventListener("click", async ()=>{
+    const title = document.getElementById("docTitle").value.trim() || "Sans titre";
+    const content = document.getElementById("docContent").value;
+    const payload = { title, content, citations: Array.from(linkedSet) };
+    try{
+      if(isNew){
+        await api("POST", "/api/documents", payload);
+        toast("Document créé.");
+      } else {
+        await api("PUT", "/api/documents/" + doc.id, payload);
+        toast("Document enregistré.");
+      }
+      await refreshState();
+      navigate("documents");
+    }catch(e){ errorToast(e); }
+  });
+
+  const delBtn = document.getElementById("delDocBtn");
+  if(delBtn){
+    delBtn.addEventListener("click", ()=>{
+      confirmModal("Supprimer ce document ?", "Cette action est irréversible.", "Supprimer", async ()=>{
+        try{
+          await api("DELETE", "/api/documents/" + doc.id);
+          compareSelection = compareSelection.filter(id=>id!==doc.id);
+          await refreshState();
+          toast("Document supprimé.");
+          navigate("documents");
+        }catch(e){ errorToast(e); }
+      });
+    });
+  }
+}
+
+/* ---- Research (live) ---- */
+function renderResearch(){
+  root.innerHTML = `
+    <div>
+      <h1 style="font-size:22px; margin:0 0 6px;">Recherche académique</h1>
+      <span class="note-chip">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.6"/><path d="M12 8v5M12 16.2v.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        Recherche en direct via OpenAlex (repli Crossref) — bases publiques réelles, des millions de publications
+      </span>
+    </div>
+    <div class="search-box">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      <input class="input" id="researchQuery" placeholder="Rechercher par titre, auteur, thème ou mot-clé…" autofocus>
+    </div>
+    <div id="researchStatus" class="muted" style="font-size:13px; display:none;"></div>
+    <div id="researchResults" class="doc-grid"></div>
+  `;
+
+  const statusEl = document.getElementById("researchStatus");
+  const holder = document.getElementById("researchResults");
+  const input = document.getElementById("researchQuery");
+
+  function renderResultCard(c){
+    const already = state.library.some(l=>l.title===c.title && l.year===c.year);
+    return `<div class="card result-card">
+      <div class="result-top">
+        <div class="result-title">${escapeHtml(c.title)}</div>
+        ${c.venue ? `<span class="pill neutral">${escapeHtml(c.venue.length>28?c.venue.slice(0,28)+"…":c.venue)}</span>` : ""}
+      </div>
+      <div class="result-meta">${escapeHtml(c.authors || "Auteur(s) non précisé(s)")} · ${escapeHtml(c.year || "s.d.")}${c.cited_by ? " · " + c.cited_by + " citations" : ""}</div>
+      ${c.abstract ? `<div class="result-abs">${escapeHtml(c.abstract.slice(0,260))}${c.abstract.length>260?"…":""}</div>` : ""}
+      <div class="row gap-10" style="margin-top:4px; align-items:center;">
+        <button class="btn ${already?"":"primary"}" data-add ${already?"disabled":""}>
+          ${already ? "Déjà dans la bibliothèque" : "Ajouter à la bibliothèque"}
+        </button>
+        ${c.doi ? `<a class="btn ghost" href="https://doi.org/${encodeURIComponent(c.doi)}" target="_blank" rel="noopener">DOI ↗</a>` : ""}
+      </div>
+    </div>`;
+  }
+
+  async function runSearch(q){
+    const myToken = ++researchToken;
+    if(!q){
+      statusEl.style.display = "none";
+      holder.innerHTML = `<div class="muted" style="grid-column:1/-1; text-align:center; padding:30px 0;">Commencez à taper un sujet, un titre ou un nom d'auteur.</div>`;
+      return;
+    }
+    statusEl.style.display = "flex";
+    statusEl.innerHTML = `<span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Recherche en cours sur OpenAlex…`;
+    holder.innerHTML = "";
+    let payload;
+    try{
+      payload = await api("GET", "/api/research?q=" + encodeURIComponent(q));
+    }catch(e){
+      if(myToken !== researchToken) return;
+      statusEl.style.display = "none";
+      holder.innerHTML = `<div class="muted" style="grid-column:1/-1; text-align:center; padding:30px 0;">${escapeHtml(e.message)}</div>`;
+      return;
+    }
+    if(myToken !== researchToken) return; // a newer search superseded this one
+
+    const { results, source } = payload;
+    if(!results.length){
+      statusEl.style.display = "none";
+      holder.innerHTML = `<div class="muted" style="grid-column:1/-1; text-align:center; padding:30px 0;">Aucun résultat trouvé pour « ${escapeHtml(q)} » sur OpenAlex ni Crossref. Essayez des mots-clés plus généraux ou en anglais.</div>`;
+      return;
+    }
+    statusEl.style.display = "block";
+    statusEl.textContent = `${results.length} résultat(s) via ${source === "crossref" ? "Crossref" : "OpenAlex"}.`;
+    holder.innerHTML = results.map(renderResultCard).join("");
+    holder.querySelectorAll("[data-add]").forEach((btn, idx)=>{
+      btn.addEventListener("click", async ()=>{
+        const c = results[idx];
+        try{
+          const res = await api("POST", "/api/library/from-research", {
+            title: c.title, authors: c.authors, year: c.year, venue: c.venue, doi: c.doi
+          });
+          await refreshState();
+          toast(res.duplicate ? "Déjà présente dans la bibliothèque." : "Référence ajoutée à la bibliothèque.");
+          btn.textContent = "Déjà dans la bibliothèque";
+          btn.disabled = true;
+          btn.classList.remove("primary");
+        }catch(e){ errorToast(e); }
+      });
+    });
+  }
+
+  const debounced = debounce((v)=> runSearch(v.trim()), 450);
+  input.addEventListener("input", e=> debounced(e.target.value));
+  runSearch("");
+}
+
+/* ---- Library ---- */
+function renderLibrary(){
+  root.innerHTML = `
+    <div class="section-head">
+      <h1 style="font-size:22px; margin:0;">Bibliothèque de références</h1>
+      <button class="btn primary" id="addRefBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+        Ajouter une référence
+      </button>
+    </div>
+    <div id="libList"></div>
+  `;
+  function paint(){
+    const holder = document.getElementById("libList");
+    if(!state.library.length){
+      holder.innerHTML = `<div class="card pad">${emptyStateHtml("Bibliothèque vide", "Ajoutez une référence manuellement ou depuis la recherche académique.", "Ajouter une référence", "emptyLibCta")}</div>`;
+      bindEmptyLib();
+      return;
+    }
+    const sorted = [...state.library].sort((a,b)=>b.addedAt-a.addedAt);
+    holder.innerHTML = `<div class="doc-grid">${sorted.map(l=>{
+      const band = scoreBand(l.score);
+      return `<div class="card lib-card">
+        <div class="row between" style="align-items:flex-start;">
+          <div class="doc-title">${escapeHtml(l.title)}</div>
+          <span class="pill ${l.verified?"success":band.cls}">${l.verified?"Vérifiée":"Non vérifiée"}</span>
+        </div>
+        <div class="faint" style="font-size:12px;">${escapeHtml(l.authors)} · ${escapeHtml(l.year)}</div>
+        <div class="muted" style="font-size:12.5px;">${escapeHtml(l.source)} · ${escapeHtml(l.type)}</div>
+        ${l.notes ? `<div class="faint" style="font-size:12px; font-style:italic;">“${escapeHtml(l.notes)}”</div>` : ""}
+        <div class="row gap-8" style="margin-top:auto;">
+          <button class="btn" data-check="${l.id}">Revérifier</button>
+          <button class="btn danger" data-del="${l.id}">Retirer</button>
+        </div>
+      </div>`;
+    }).join("")}</div>`;
+    holder.querySelectorAll("[data-del]").forEach(b=>{
+      b.addEventListener("click", ()=>{
+        confirmModal("Retirer cette référence ?", "Elle sera retirée de la bibliothèque et de tout document qui la lie.", "Retirer", async ()=>{
+          try{
+            await api("DELETE", "/api/library/" + b.dataset.del);
+            await refreshState();
+            toast("Référence retirée.");
+            paint();
+          }catch(e){ errorToast(e); }
+        });
+      });
+    });
+    holder.querySelectorAll("[data-check]").forEach(b=>{
+      b.addEventListener("click", async ()=>{
+        try{
+          const res = await api("PUT", "/api/library/" + b.dataset.check + "/reverify");
+          await refreshState();
+          toast(`Nouveau statut : ${res.analysis.status.label} (${res.analysis.score}/100)`);
+          paint();
+        }catch(e){ errorToast(e); }
+      });
+    });
+  }
+  function bindEmptyLib(){
+    const el = document.getElementById("emptyLibCta");
+    if(el) el.addEventListener("click", openAddRefModal);
+  }
+  document.getElementById("addRefBtn").addEventListener("click", openAddRefModal);
+  paint();
+}
+
+function openAddRefModal(){
+  const scrim = document.createElement("div");
+  scrim.className = "modal-scrim";
+  scrim.innerHTML = `
+    <div class="modal" style="max-width:480px;">
+      <h3>Ajouter une référence</h3>
+      <div class="field"><label class="field-label">Titre *</label><input class="input" id="refTitle"></div>
+      <div class="row gap-10">
+        <div class="field grow"><label class="field-label">Auteur(s)</label><input class="input" id="refAuthors" placeholder="Nom, I."></div>
+        <div class="field" style="width:110px;"><label class="field-label">Année</label><input class="input" id="refYear" placeholder="2024"></div>
+      </div>
+      <div class="row gap-10">
+        <div class="field grow"><label class="field-label">Source / revue</label><input class="input" id="refSource" placeholder="Revue, éditeur, vol."></div>
+        <div class="field" style="width:140px;">
+          <label class="field-label">Type</label>
+          <select class="input" id="refType">
+            <option>Article</option><option>Livre</option><option>Thèse</option><option>Rapport</option><option>Site web</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label class="field-label">Lien / DOI (optionnel)</label><input class="input" id="refLink" placeholder="https:// ou DOI"></div>
+      <div class="field"><label class="field-label">Notes (optionnel)</label><textarea class="input" id="refNotes" style="min-height:60px;"></textarea></div>
+      <div class="row gap-10" style="justify-content:flex-end;">
+        <button class="btn" data-x="cancel">Annuler</button>
+        <button class="btn primary" data-x="save">Ajouter</button>
+      </div>
+    </div>`;
+  document.body.appendChild(scrim);
+  scrim.addEventListener("click", async e=>{
+    if(e.target===scrim){ scrim.remove(); return; }
+    const act = e.target.closest("[data-x]");
+    if(!act) return;
+    if(act.dataset.x==="cancel"){ scrim.remove(); return; }
+    if(act.dataset.x==="save"){
+      const title = document.getElementById("refTitle").value.trim();
+      if(!title){ toast("Le titre est obligatoire."); return; }
+      const payload = {
+        title,
+        authors: document.getElementById("refAuthors").value.trim(),
+        year: document.getElementById("refYear").value.trim(),
+        source: document.getElementById("refSource").value.trim(),
+        type: document.getElementById("refType").value,
+        link: document.getElementById("refLink").value.trim(),
+        notes: document.getElementById("refNotes").value.trim(),
+      };
+      try{
+        const res = await api("POST", "/api/library", payload);
+        await refreshState();
+        scrim.remove();
+        toast(`Référence ajoutée — ${res.analysis.status.label} (${res.analysis.score}/100)`);
+        render();
+      }catch(e){ errorToast(e); }
+    }
+  });
+}
+
+/* ---- Citation checker ---- */
+function renderCitations(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Vérificateur de citations</h1>
+    <div class="two-col">
+      <div class="card pad" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="field">
+          <label class="field-label">Collez une référence à analyser</label>
+          <textarea class="input" id="citeInput" style="min-height:110px;" placeholder="Ex. Ouédraogo, K. (2021). La réforme de l'audit en zone UEMOA. Revue Africaine de Gouvernance, pp. 12-34."></textarea>
+        </div>
+        <div class="row gap-10">
+          <button class="btn primary" id="runCheckBtn">Analyser (1 crédit)</button>
+          <span class="faint" style="font-size:12.5px;">Crédits restants : <span class="num" id="citeCreditsLabel">${state.credits}</span></span>
+        </div>
+      </div>
+      <div class="card pad" id="citeResultCard" style="min-height:160px; display:flex; align-items:center; justify-content:center;">
+        <div class="muted" style="font-size:13.5px; text-align:center;">Le résultat de l'analyse apparaîtra ici.</div>
+      </div>
+    </div>
+  `;
+  let lastCheckedText = "";
+  document.getElementById("runCheckBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("citeInput").value.trim();
+    if(!text){ toast("Collez d'abord une référence à analyser."); return; }
+    let payload;
+    try{
+      payload = await api("POST", "/api/citations/check", { text });
+    }catch(e){ errorToast(e); return; }
+    lastCheckedText = text;
+    await refreshState();
+    document.getElementById("citeCreditsLabel").textContent = state.credits;
+    refreshTopbar();
+    const res = payload.analysis;
+    const card = document.getElementById("citeResultCard");
+    card.style.display = "block";
+    card.innerHTML = `
+      <div class="row gap-12" style="align-items:center; margin-bottom:12px;">
+        ${scoreRing(res.score)}
+        <div>
+          <div style="font-weight:600;">${res.status.label}</div>
+          <div class="faint" style="font-size:12px;">Score de complétude : ${res.score}/100</div>
+        </div>
+      </div>
+      <div>
+        ${res.checks.map(c=>`
+          <div class="checklist-item">
+            ${c.ok
+              ? `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="var(--success)" stroke-width="1.8"/><path d="M8 12.5l2.5 2.5L16 9.5" stroke="var(--success)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+              : `<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="var(--critical)" stroke-width="1.8"/><path d="M12 8v5M12 16v.1" stroke="var(--critical)" stroke-width="1.8" stroke-linecap="round"/></svg>`}
+            <span>
+              <div style="font-size:13.5px; font-weight:500;">${escapeHtml(c.label)}</div>
+              ${!c.ok ? `<div class="faint" style="font-size:12px;">${escapeHtml(c.hint)}</div>` : ""}
+            </span>
+          </div>`).join("")}
+      </div>
+      <button class="btn" id="saveToLibBtn" style="margin-top:12px;">Enregistrer dans la bibliothèque</button>
+    `;
+    document.getElementById("saveToLibBtn").addEventListener("click", async ()=>{
+      try{
+        await api("POST", "/api/citations/save", { text: lastCheckedText });
+        await refreshState();
+        toast("Ajoutée à la bibliothèque.");
+      }catch(e){ errorToast(e); }
+    });
+  });
+}
+
+/* ---- Compare ---- */
+function renderCompare(){
+  const docs = compareSelection.map(id=>state.documents.find(d=>d.id===id)).filter(Boolean);
+  root.innerHTML = `
+    <div class="section-head">
+      <h1 style="font-size:22px; margin:0;">Comparateur de documents</h1>
+      <button class="btn" id="goDocsBtn">Modifier la sélection</button>
+    </div>
+    ${docs.length < 2
+      ? `<div class="card pad">${emptyStateHtml("Sélectionnez au moins 2 documents", "Rendez-vous dans « Mes documents » pour cocher les documents à comparer.", "Aller à mes documents", "goDocsEmpty")}</div>`
+      : `<div class="card pad table-wrap">
+          <table class="data-table">
+            <thead><tr>
+              <th>Critère</th>
+              ${docs.map(d=>`<th>${escapeHtml(d.title)}</th>`).join("")}
+            </tr></thead>
+            <tbody>
+              <tr><td>Score</td>${docs.map(d=>{const s=computeDocScore(d); const b=scoreBand(s); return `<td><span class="pill ${b.cls}">${s} — ${b.label}</span></td>`;}).join("")}</tr>
+              <tr><td>Mots</td>${docs.map(d=>`<td class="num">${wordCount(d.content)}</td>`).join("")}</tr>
+              <tr><td>Citations liées</td>${docs.map(d=>`<td class="num">${(d.citations||[]).length}</td>`).join("")}</tr>
+              <tr><td>Créé le</td>${docs.map(d=>`<td>${fmtDate(d.createdAt)}</td>`).join("")}</tr>
+              <tr><td>Mis à jour le</td>${docs.map(d=>`<td>${fmtDate(d.updatedAt)}</td>`).join("")}</tr>
+            </tbody>
+          </table>
+        </div>`
+    }
+  `;
+  document.getElementById("goDocsBtn").addEventListener("click", ()=> navigate("documents"));
+  const emptyBtn = document.getElementById("goDocsEmpty");
+  if(emptyBtn) emptyBtn.addEventListener("click", ()=> navigate("documents"));
+}
+
+/* ===================== Init ===================== */
+(async function init(){
+  try{
+    await refreshState();
+  }catch(e){
+    root.innerHTML = `<div class="card pad" style="text-align:center;">
+      <h2>Serveur introuvable</h2>
+      <p class="muted">${escapeHtml(e.message)}</p>
+    </div>`;
+    return;
+  }
+  render();
+})();
+})();
