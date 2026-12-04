@@ -610,6 +610,10 @@ function renderResearch(){
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input class="input" id="researchQuery" placeholder="Rechercher par titre, auteur, thème ou mot-clé…" autofocus>
     </div>
+    <div class="row gap-10" style="align-items:center;">
+      <a id="scholarLink" class="btn ghost" href="https://scholar.google.com/scholar" target="_blank" rel="noopener noreferrer">Chercher aussi sur Google Scholar ↗</a>
+      <span class="faint" style="font-size:12px;">Google Scholar n'a pas d'API publique : ce lien ouvre votre recherche dans un nouvel onglet, les résultats n'y sont pas intégrés.</span>
+    </div>
     <div id="researchStatus" class="muted" style="font-size:13px; display:none;"></div>
     <div id="researchResults" class="doc-grid"></div>
   `;
@@ -617,6 +621,10 @@ function renderResearch(){
   const statusEl = document.getElementById("researchStatus");
   const holder = document.getElementById("researchResults");
   const input = document.getElementById("researchQuery");
+  const scholarLink = document.getElementById("scholarLink");
+  function updateScholarLink(q){
+    scholarLink.href = q ? ("https://scholar.google.com/scholar?q=" + encodeURIComponent(q)) : "https://scholar.google.com/scholar";
+  }
 
   function renderResultCard(c){
     const already = state.library.some(l=>l.title===c.title && l.year===c.year);
@@ -686,7 +694,7 @@ function renderResearch(){
   }
 
   const debounced = debounce((v)=> runSearch(v.trim()), 450);
-  input.addEventListener("input", e=> debounced(e.target.value));
+  input.addEventListener("input", e=>{ updateScholarLink(e.target.value.trim()); debounced(e.target.value); });
   runSearch("");
 }
 
@@ -961,10 +969,14 @@ function renderRefArticles(){
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="1.8"/><path d="M21 21l-4.5-4.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
       <input class="input" id="refaQuery" placeholder="Sujet, domaine ou mot-clé…">
     </div>
+    <div class="row gap-10" style="align-items:center;">
+      <a id="refaScholarLink" class="btn ghost" href="https://scholar.google.com/scholar" target="_blank" rel="noopener noreferrer">Chercher aussi sur Google Scholar ↗</a>
+    </div>
     <div id="refaResults" class="doc-grid"></div>
   `;
   const holder = document.getElementById("refaResults");
   const input = document.getElementById("refaQuery");
+  const scholarLink = document.getElementById("refaScholarLink");
   let token = 0;
 
   async function run(q){
@@ -988,7 +1000,12 @@ function renderRefArticles(){
           : (c.link ? `<a class="btn ghost" href="${escapeHtml(c.link)}" target="_blank" rel="noopener">Voir la source ↗</a>` : "")}
       </div>`).join("");
   }
-  input.addEventListener("input", debounce(e=>run(e.target.value.trim()), 450));
+  const debouncedRun = debounce((q)=> run(q), 450);
+  input.addEventListener("input", e=>{
+    const q = e.target.value.trim();
+    scholarLink.href = q ? ("https://scholar.google.com/scholar?q=" + encodeURIComponent(q)) : "https://scholar.google.com/scholar";
+    debouncedRun(q);
+  });
   run("");
 }
 
