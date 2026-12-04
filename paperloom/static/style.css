@@ -131,14 +131,11 @@ button{ font-family:inherit; }
   overflow-y:auto;
 }
 .brand{
-  display:flex; align-items:center; gap:10px;
-  padding:4px 8px 6px;
+  padding:2px 2px 6px;
 }
-.brand-mark{ flex:none; }
-.brand-word{
-  font-family:var(--font-display);
-  font-weight:700; font-size:14.5px; line-height:1.2;
-  overflow-wrap:anywhere;
+.brand-logo{
+  display:block; width:100%; height:auto;
+  border-radius:var(--radius-m);
 }
 
 .nav-group-label{

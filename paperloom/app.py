@@ -1,4 +1,4 @@
-"""Paper_Rechearch_OUADEB — academic writing assistant (local app).
+"""Nexium Partners — academic writing assistant (local app).
 
 Run with:
     python paperloom/app.py
@@ -23,7 +23,7 @@ from models import (
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-app = FastAPI(title="Paper_Rechearch_OUADEB")
+app = FastAPI(title="Nexium Partners")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE_DIR, "static")), name="static")
 
 
