@@ -10,16 +10,18 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+import ai_assist
 import analysis
 import citations
 import datalab
+import importer
 import keywords
 import research
 import storage
 import templates_lib
 from models import (
-    CitationCheckIn, CsvIn, DocumentIn, DraftIn, LibraryIn, ResearchAddIn,
-    SimilarityIn, TextIn,
+    CitationCheckIn, CsvIn, DocumentIn, DraftIn, ImportIn, LibraryIn,
+    LitReviewIn, ResearchAddIn, SettingsIn, SimilarityIn, TextIn,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -80,7 +82,7 @@ def delete_document(doc_id: str):
     return {"ok": True}
 
 
-def _analyze_and_build_entry(title, authors, year, source, type_, link, notes):
+def _analyze_and_build_entry(title, authors, year, source, type_, link, notes, source_text=""):
     combined = f"{authors} ({year}). {title}. {source}. {link}".strip()
     result = citations.analyze_citation(combined)
     entry = {
@@ -92,6 +94,7 @@ def _analyze_and_build_entry(title, authors, year, source, type_, link, notes):
         "type": type_,
         "link": link,
         "notes": notes,
+        "source_text": source_text,
         "verified": result["status"]["cls"] == "success",
         "score": result["score"],
         "addedAt": storage.now_ms(),
@@ -107,6 +110,7 @@ def add_library_item(item: LibraryIn):
     entry, result = _analyze_and_build_entry(
         item.title.strip(), item.authors.strip(), item.year.strip(),
         item.source.strip(), item.type, item.link.strip(), item.notes.strip(),
+        item.source_text.strip(),
     )
     state["library"].append(entry)
     storage.save(state)
@@ -300,6 +304,67 @@ def post_keywords_decompose(payload: TextIn):
     if not text:
         raise HTTPException(400, "Collez d'abord un sujet de recherche.")
     return keywords.decompose_subject(text)
+
+
+@app.post("/api/library/import")
+def import_article(payload: ImportIn):
+    url = (payload.url or "").strip()
+    text = (payload.text or "").strip()
+    try:
+        if url:
+            return importer.fetch_url(url)
+        if text:
+            return importer.from_text(text)
+        raise HTTPException(400, "Collez un lien ou un texte d'article.")
+    except importer.ImportError_ as exc:
+        raise HTTPException(400, str(exc))
+
+
+def _api_key_preview(key):
+    key = key or ""
+    return ("•" * 6 + key[-4:]) if key else ""
+
+
+@app.get("/api/settings")
+def get_settings():
+    state = storage.load()
+    key = state.get("settings", {}).get("anthropic_api_key", "")
+    return {"anthropic_api_key_set": bool(key), "anthropic_api_key_preview": _api_key_preview(key)}
+
+
+@app.post("/api/settings")
+def set_settings(payload: SettingsIn):
+    state = storage.load()
+    state.setdefault("settings", {})
+    state["settings"]["anthropic_api_key"] = payload.anthropic_api_key.strip()
+    storage.save(state)
+    key = state["settings"]["anthropic_api_key"]
+    return {"anthropic_api_key_set": bool(key), "anthropic_api_key_preview": _api_key_preview(key)}
+
+
+@app.post("/api/documents/literature-review")
+def create_literature_review(payload: LitReviewIn):
+    state = storage.load()
+    api_key = state.get("settings", {}).get("anthropic_api_key", "")
+    sources = [l for l in state["library"] if l["id"] in payload.article_ids]
+    if not sources:
+        raise HTTPException(400, "Sélectionnez au moins un article de la bibliothèque.")
+    try:
+        text = ai_assist.generate_literature_review(api_key, payload.topic, sources)
+    except ai_assist.AIAssistError as exc:
+        raise HTTPException(400, str(exc))
+    now = storage.now_ms()
+    new_doc = {
+        "id": storage.new_id(),
+        "title": payload.topic.strip() or "Revue de littérature (brouillon IA)",
+        "content": text,
+        "citations": [l["id"] for l in sources],
+        "createdAt": now,
+        "updatedAt": now,
+    }
+    state["documents"].append(new_doc)
+    storage.save(state)
+    return new_doc
 
 
 @app.get("/api/draft-templates")

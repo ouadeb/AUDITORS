@@ -44,6 +44,19 @@ Puis ouvrir [http://localhost:8000](http://localhost:8000).
   prêtes à l'emploi pour Google Scholar, Scopus ou Web of Science. C'est
   un découpage lexical par règles et dictionnaire, pas une IA : les
   suggestions sont à vérifier et ajuster.
+- **Revue de littérature IA** : importez un article (lien web/PDF
+  auto-récupéré via ses métadonnées académiques standard, ou texte collé),
+  sélectionnez des références de la bibliothèque, puis générez un
+  **brouillon réel de revue de littérature** structuré par thèmes avec
+  citations APA 7, via un vrai modèle d'IA générative (Claude, API
+  Anthropic). Nécessite votre propre clé API Anthropic (saisie une fois,
+  stockée localement, jamais transmise ailleurs qu'à l'API elle-même) :
+  sans clé, cette seule étape ne fonctionne pas. Le brouillon généré
+  s'ouvre directement dans l'éditeur de documents et porte toujours la
+  mention qu'il s'agit d'un texte à vérifier et à reformuler — **il n'y a
+  aucune fonction d'« humanisation » pour le faire passer comme non
+  généré par IA** : une revue de littérature de thèse doit rester votre
+  propre analyse critique.
 - **Recherche académique** : recherche en direct sur
   [OpenAlex](https://openalex.org/) (des centaines de millions de
   publications), avec repli automatique sur [Crossref](https://www.crossref.org/)

@@ -92,6 +92,7 @@ def seed():
                 "addedAt": now - 2 * day,
             },
         ],
+        "settings": {},
     }
 
 
@@ -117,6 +118,7 @@ def load():
             state.setdefault("credits", 0)
             state.setdefault("documents", [])
             state.setdefault("library", [])
+            state.setdefault("settings", {})
             return state
         except Exception:
             state = seed()

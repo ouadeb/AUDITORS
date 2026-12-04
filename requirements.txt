@@ -4,3 +4,4 @@ streamlit
 pandas
 pydantic>=2.10
 requests
+pypdf

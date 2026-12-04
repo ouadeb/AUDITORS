@@ -156,6 +156,7 @@ const VIEW_TITLES = {
   research:"Recherche académique",
   refarticles:"Articles de référence",
   keywords:"Mots-clés de recherche",
+  litreview:"Revue de littérature IA",
   library:"Bibliothèque",
   consensus:"Baromètre de consensus",
   citations:"Vérificateur de citations",
@@ -281,6 +282,7 @@ function render(){
   if(view === "guided") return renderGuided();
   if(view === "refarticles") return renderRefArticles();
   if(view === "keywords") return renderKeywords();
+  if(view === "litreview") return renderLitReviewAI();
   if(view === "consensus") return renderConsensus();
   if(view === "audit") return renderAudit();
   if(view === "style") return renderStyleIndicators();
@@ -1203,6 +1205,172 @@ function renderKeywords(){
     }catch(e){ errorToast(e); }
   }
   document.getElementById("kwRunBtn").addEventListener("click", run);
+}
+
+/* ---- Revue de littérature IA (import d'articles + génération par un vrai LLM) ---- */
+function renderLitReviewAI(){
+  root.innerHTML = `
+    <h1 style="font-size:22px; margin:0;">Revue de littérature IA</h1>
+    ${disclaimerBanner("Cet outil utilise un vrai modèle d'IA générative (Claude, via votre propre clé API Anthropic) pour produire un BROUILLON de revue de littérature structuré en APA 7, à partir des articles que vous sélectionnez. Relisez chaque citation et chaque affirmation, et reformulez le texte avec vos propres mots avant de le soumettre : une revue de littérature de thèse doit refléter votre propre analyse critique, pas un texte livré tel quel.")}
+
+    <div class="card pad" style="margin-bottom:14px;">
+      <h2 style="font-size:15px; margin:0 0 8px;">Clé API Anthropic</h2>
+      <div class="faint" style="font-size:12px; margin-bottom:8px;">Nécessaire uniquement pour la génération du brouillon (étape 3). Obtenue sur <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a>, stockée uniquement en local sur votre machine, jamais transmise ailleurs qu'à l'API Anthropic elle-même.</div>
+      <div id="apiKeyStatus" class="faint" style="font-size:12.5px; margin-bottom:8px;">Vérification…</div>
+      <div class="row gap-10">
+        <input class="input" id="apiKeyInput" type="password" placeholder="sk-ant-…" style="flex:1;">
+        <button class="btn" id="saveApiKeyBtn">Enregistrer</button>
+      </div>
+    </div>
+
+    <div class="card pad" style="margin-bottom:14px;">
+      <h2 style="font-size:15px; margin:0 0 8px;">1. Importer un article</h2>
+      <div class="field">
+        <label class="field-label">Coller un lien (page de la revue, HAL, DOI landing page, PDF en ligne…)</label>
+        <div class="row gap-10">
+          <input class="input" id="importUrl" placeholder="https://…" style="flex:1;">
+          <button class="btn" id="importUrlBtn">Importer depuis ce lien</button>
+        </div>
+      </div>
+      <div class="field" style="margin-top:10px;">
+        <label class="field-label">…ou coller directement le texte de l'article</label>
+        <textarea class="input" id="importText" style="min-height:90px;" placeholder="Collez ici le résumé ou le texte de l'article…"></textarea>
+        <div style="margin-top:6px;"><button class="btn" id="importTextBtn">Importer ce texte</button></div>
+      </div>
+      <div id="importPreview" style="margin-top:12px;"></div>
+    </div>
+
+    <div class="card pad">
+      <h2 style="font-size:15px; margin:0 0 8px;">2. Sélectionner les articles de la bibliothèque</h2>
+      <div id="litLibraryList" style="max-height:280px; overflow:auto; margin-bottom:12px;"></div>
+      <div class="field">
+        <label class="field-label">Sujet / angle de la revue (optionnel)</label>
+        <input class="input" id="litTopic" placeholder="Ex. Dépendance aux subventions et performance financière des sociétés d'État">
+      </div>
+      <div style="margin-top:10px;"><button class="btn primary" id="genLitReviewBtn">3. Générer le brouillon (IA)</button></div>
+      <div id="litReviewStatus" style="margin-top:10px;"></div>
+    </div>
+  `;
+
+  async function refreshApiKeyStatus(){
+    const statusEl = document.getElementById("apiKeyStatus");
+    try{
+      const s = await api("GET", "/api/settings");
+      statusEl.textContent = s.anthropic_api_key_set
+        ? `Clé enregistrée (${s.anthropic_api_key_preview}).`
+        : "Aucune clé enregistrée — la génération IA (étape 3) ne fonctionnera pas tant qu'elle n'est pas ajoutée.";
+    }catch(e){ statusEl.textContent = "Impossible de vérifier l'état de la clé."; }
+  }
+  refreshApiKeyStatus();
+  document.getElementById("saveApiKeyBtn").addEventListener("click", async ()=>{
+    const key = document.getElementById("apiKeyInput").value.trim();
+    try{
+      await api("POST", "/api/settings", { anthropic_api_key: key });
+      document.getElementById("apiKeyInput").value = "";
+      await refreshApiKeyStatus();
+      toast(key ? "Clé API enregistrée." : "Clé API supprimée.");
+    }catch(e){ errorToast(e); }
+  });
+
+  const previewEl = document.getElementById("importPreview");
+  function showImportPreview(data){
+    previewEl.innerHTML = `
+      <div class="card" style="padding:12px; background:var(--surface-2);">
+        <div class="faint" style="font-size:11px; margin-bottom:8px;">Aperçu importé (${escapeHtml(data.extraction)}) — vérifiez et complétez avant d'ajouter.</div>
+        <div class="field"><label class="field-label">Titre</label><input class="input" id="impTitle" value="${escapeHtml(data.title||"")}"></div>
+        <div class="row gap-10">
+          <div class="field grow"><label class="field-label">Auteur(s)</label><input class="input" id="impAuthors" value="${escapeHtml(data.authors||"")}"></div>
+          <div class="field" style="width:100px;"><label class="field-label">Année</label><input class="input" id="impYear" value="${escapeHtml(data.year||"")}"></div>
+        </div>
+        <div class="field"><label class="field-label">Source / revue</label><input class="input" id="impSource" value="${escapeHtml(data.source||"")}"></div>
+        <div class="field"><label class="field-label">Lien / DOI</label><input class="input" id="impLink" value="${escapeHtml(data.link || data.doi || "")}"></div>
+        <div class="field"><label class="field-label">Résumé / extrait (utilisé comme source pour l'IA)</label><textarea class="input" id="impSourceText" style="min-height:80px;">${escapeHtml(data.source_text||"")}</textarea></div>
+        <button class="btn primary" id="confirmImportBtn">Ajouter à la bibliothèque</button>
+      </div>`;
+    document.getElementById("confirmImportBtn").addEventListener("click", async ()=>{
+      const title = document.getElementById("impTitle").value.trim();
+      if(!title){ toast("Le titre est obligatoire."); return; }
+      try{
+        await api("POST", "/api/library", {
+          title,
+          authors: document.getElementById("impAuthors").value.trim(),
+          year: document.getElementById("impYear").value.trim(),
+          source: document.getElementById("impSource").value.trim(),
+          type: "Article",
+          link: document.getElementById("impLink").value.trim(),
+          notes: "Importé dans Revue de littérature IA.",
+          source_text: document.getElementById("impSourceText").value.trim(),
+        });
+        await refreshState();
+        previewEl.innerHTML = "";
+        document.getElementById("importUrl").value = "";
+        document.getElementById("importText").value = "";
+        paintLitLibraryList();
+        toast("Article ajouté à la bibliothèque.");
+      }catch(e){ errorToast(e); }
+    });
+  }
+
+  document.getElementById("importUrlBtn").addEventListener("click", async ()=>{
+    const url = document.getElementById("importUrl").value.trim();
+    if(!url){ toast("Collez d'abord un lien."); return; }
+    previewEl.innerHTML = `<div class="muted" style="font-size:12.5px;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Récupération du lien…</div>`;
+    try{
+      const data = await api("POST", "/api/library/import", { url });
+      showImportPreview(data);
+    }catch(e){ errorToast(e); previewEl.innerHTML = ""; }
+  });
+  document.getElementById("importTextBtn").addEventListener("click", async ()=>{
+    const text = document.getElementById("importText").value.trim();
+    if(!text){ toast("Collez d'abord le texte de l'article."); return; }
+    try{
+      const data = await api("POST", "/api/library/import", { text });
+      showImportPreview(data);
+    }catch(e){ errorToast(e); }
+  });
+
+  const litLibraryList = document.getElementById("litLibraryList");
+  const litSelected = new Set();
+  function paintLitLibraryList(){
+    if(!state.library.length){
+      litLibraryList.innerHTML = `<div class="muted" style="font-size:13px;">Votre bibliothèque est vide. Importez un article ci-dessus ou ajoutez-en depuis « Bibliothèque »/« Recherche académique ».</div>`;
+      return;
+    }
+    litLibraryList.innerHTML = state.library.map(l=>`
+      <label class="checklist-item" style="cursor:pointer;">
+        <input type="checkbox" data-lit="${l.id}" ${litSelected.has(l.id)?"checked":""} style="margin-top:3px; accent-color:var(--primary);">
+        <span>
+          <div style="font-weight:500; font-size:13.5px;">${escapeHtml(l.title)}</div>
+          <div class="faint" style="font-size:11.5px;">${escapeHtml(l.authors)} · ${escapeHtml(l.year)}${l.source_text ? " · extrait disponible" : ""}</div>
+        </span>
+      </label>`).join("");
+    litLibraryList.querySelectorAll("[data-lit]").forEach(cb=>{
+      cb.addEventListener("change", e=>{
+        if(e.target.checked) litSelected.add(e.target.dataset.lit);
+        else litSelected.delete(e.target.dataset.lit);
+      });
+    });
+  }
+  paintLitLibraryList();
+
+  document.getElementById("genLitReviewBtn").addEventListener("click", async ()=>{
+    const statusEl = document.getElementById("litReviewStatus");
+    if(!litSelected.size){ toast("Sélectionnez au moins un article."); return; }
+    statusEl.innerHTML = `<div class="muted" style="font-size:12.5px;"><span class="spinner" style="display:inline-block; margin-right:8px; vertical-align:middle;"></span>Génération en cours via l'API Anthropic… (peut prendre une minute)</div>`;
+    try{
+      const doc = await api("POST", "/api/documents/literature-review", {
+        article_ids: Array.from(litSelected),
+        topic: document.getElementById("litTopic").value.trim(),
+      });
+      await refreshState();
+      statusEl.innerHTML = "";
+      toast("Brouillon généré — ouverture dans l'éditeur.");
+      editingDocId = doc.id;
+      navigate("editor");
+    }catch(e){
+      statusEl.innerHTML = `<div class="muted" style="font-size:12.5px; color:var(--critical);">${escapeHtml(e.message)}</div>`;
+    }
+  });
 }
 
 /* ---- Baromètre de consensus (literature-coverage heuristic, not real consensus) ---- */

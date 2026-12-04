@@ -17,6 +17,7 @@ class LibraryIn(BaseModel):
     type: str = "Article"
     link: str = ""
     notes: str = ""
+    source_text: str = ""
 
 
 class CitationCheckIn(BaseModel):
@@ -48,3 +49,17 @@ class CsvIn(BaseModel):
 class DraftIn(BaseModel):
     template_id: str
     title: str = ""
+
+
+class ImportIn(BaseModel):
+    url: str = ""
+    text: str = ""
+
+
+class SettingsIn(BaseModel):
+    anthropic_api_key: str = ""
+
+
+class LitReviewIn(BaseModel):
+    article_ids: List[str]
+    topic: str = ""
