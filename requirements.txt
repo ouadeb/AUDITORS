@@ -1,5 +1,7 @@
-fastapi
-uvicorn
+fastapi==0.115.6
+uvicorn==0.32.1
 streamlit
 pandas
-pydantic
+pydantic>=2.10
+requests
+pypdf
