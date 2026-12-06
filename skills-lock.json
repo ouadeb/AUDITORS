@@ -1,10 +1,45 @@
 {
   "skills": {
+    "academic-paper": {
+      "commit": "97ae9e7961b6efd1faf6b3b9161c8460fa3dccd0",
+      "computedHash": "7d224b5b5ad99225de94e0c9548a96287efbd1b667f5a4d3c98dbfd2139210d5",
+      "skillPath": "academic-paper/SKILL.md",
+      "source": "Imbad0202/academic-research-skills",
+      "sourceType": "github"
+    },
+    "academic-paper-reviewer": {
+      "commit": "97ae9e7961b6efd1faf6b3b9161c8460fa3dccd0",
+      "computedHash": "05e38a56c27e7713ca3be0cea58ffa3c8097d9d7c049a048de8ad0d74b4d54ad",
+      "skillPath": "academic-paper-reviewer/SKILL.md",
+      "source": "Imbad0202/academic-research-skills",
+      "sourceType": "github"
+    },
+    "academic-pipeline": {
+      "commit": "97ae9e7961b6efd1faf6b3b9161c8460fa3dccd0",
+      "computedHash": "8256c33517fee3d398ce439b334575807b26de7d9205a865b53f8afb74eb166c",
+      "skillPath": "academic-pipeline/SKILL.md",
+      "source": "Imbad0202/academic-research-skills",
+      "sourceType": "github"
+    },
+    "deep-research": {
+      "commit": "97ae9e7961b6efd1faf6b3b9161c8460fa3dccd0",
+      "computedHash": "a85efdf2bfb444b9057f239ddf5002985ff1fc3c94a5f2bb9afacb0f5430e457",
+      "skillPath": "deep-research/SKILL.md",
+      "source": "Imbad0202/academic-research-skills",
+      "sourceType": "github"
+    },
     "security-audit": {
       "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
       "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
       "skillPath": "skills/security-audit/SKILL.md",
       "source": "cloudflare/security-audit-skill",
+      "sourceType": "github"
+    },
+    "sr-screener": {
+      "commit": "97ae9e7961b6efd1faf6b3b9161c8460fa3dccd0",
+      "computedHash": "95a0a5d8702d2b52c298b03549dedfaeec06c281ab5c7e7d2ff850d146795a64",
+      "skillPath": "sr-screener/SKILL.md",
+      "source": "Imbad0202/academic-research-skills",
       "sourceType": "github"
     }
   },
