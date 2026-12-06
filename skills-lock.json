@@ -28,6 +28,20 @@
       "source": "Imbad0202/academic-research-skills",
       "sourceType": "github"
     },
+    "diagram-design": {
+      "commit": "d493a68c765801dc4dd656f023d30534df41f51a",
+      "computedHash": "cf4b40abaf2ab54527623be3320e05d23783aa4b53b2468b90d3c3ea121f0386",
+      "skillPath": "skills/diagram-design/SKILL.md",
+      "source": "cathrynlavery/diagram-design",
+      "sourceType": "github"
+    },
+    "openmotion": {
+      "commit": "c6e3feca2e6c2bd4a8f940d43b9792cc0c9eaa43",
+      "computedHash": "709559d717511bfed305e205891734c0086e4b10cb7b8fbab86223f3dff6c284",
+      "skillPath": "skills/openmotion/SKILL.md",
+      "source": "nexu-io/openmotion",
+      "sourceType": "github"
+    },
     "security-audit": {
       "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
       "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
