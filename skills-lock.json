@@ -154,13 +154,6 @@
       "source": "emilkowalski/skills",
       "sourceType": "github"
     },
-    "openmotion": {
-      "commit": "c6e3feca2e6c2bd4a8f940d43b9792cc0c9eaa43",
-      "computedHash": "709559d717511bfed305e205891734c0086e4b10cb7b8fbab86223f3dff6c284",
-      "skillPath": "skills/openmotion/SKILL.md",
-      "source": "nexu-io/openmotion",
-      "sourceType": "github"
-    },
     "pick-ui-library": {
       "commit": "f2a50de0df80919bea4a498af1c7d2b38bce5ebf",
       "computedHash": "088bfc6aea9057892a308b2a1d28daa91086afafbf59e60c73932c4bc6852d61",
